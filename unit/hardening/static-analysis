@@ -38,6 +38,9 @@
 
 set -u
 
+# sort and comm have to agree on the order, and tool output has to be English
+export LC_ALL=C
+
 TOP_DIR=$(cd "$(dirname "$0")/../.." && pwd)
 HERE="$TOP_DIR/unit/hardening"
 BASELINE="$HERE/static-analysis.baseline"

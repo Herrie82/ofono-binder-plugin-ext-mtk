@@ -71,8 +71,6 @@ clang-tidy: src/mtk_radio_ext.c: switching on non-enum value without default cas
   why: deliberate cast to int: the switch covers values outside the declared enum, unknown ones fall through to the code after it
 clang-tidy: src/mtk_radio_ext.c: the value returned by this function should not be disregarded; neglecting it may lead to errors [cert-err33-c]
   why: snprintf into buffers large enough for any guint32
-cppcheck: src/mtk_ims_sms.c: Memory leak: self.sms [memleak]
-  why: released in mtk_ims_sms_finalize, cppcheck does not follow GObject lifetimes
 cppcheck: src/nm_dbus.c: Memory leak: nm_proxy [memleak]
   why: g_dbus_proxy_new_sync returned NULL when error is set, nothing to release
 flawfinder: src/binder_util.c: [1] (buffer) strlen
