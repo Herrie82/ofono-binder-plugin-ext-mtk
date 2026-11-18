@@ -45,6 +45,17 @@ mtk_util_at_response_text(
     gsize len)
     G_GNUC_INTERNAL;
 
+/*
+ * TP-MR of an SMS-STATUS-REPORT PDU that starts with the SMSC address.
+ * FALSE if pdu isn't a complete status report.
+ */
+gboolean
+mtk_util_status_report_ref(
+    const guint8* pdu,
+    gsize len,
+    guint* msg_ref)
+    G_GNUC_INTERNAL;
+
 /* Comma separated addresses from an "au" variant. Free with g_free. */
 char*
 mtk_util_dns_servers(
