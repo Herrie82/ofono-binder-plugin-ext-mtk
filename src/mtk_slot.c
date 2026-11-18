@@ -41,7 +41,10 @@
 #include "mtk_ims_sms.h"
 #include "mtk_radio_ext.h"
 
+#include <binder_ext_call.h>
+#include <binder_ext_ims.h>
 #include <binder_ext_slot_impl.h>
+#include <binder_ext_sms.h>
 
 #include <radio_client.h>
 #include <radio_instance.h>
@@ -72,6 +75,26 @@ mtk_slot_terminate(
     if (self->ims) {
         binder_ext_ims_unref(self->ims);
         self->ims = NULL;
+    }
+    if (self->ims_call) {
+        binder_ext_call_unref(self->ims_call);
+        self->ims_call = NULL;
+    }
+    if (self->ims_sms) {
+        binder_ext_sms_unref(self->ims_sms);
+        self->ims_sms = NULL;
+    }
+    if (self->radio_ext) {
+        mtk_radio_ext_unref(self->radio_ext);
+        self->radio_ext = NULL;
+    }
+    if (self->ims_aosp_client) {
+        radio_client_unref(self->ims_aosp_client);
+        self->ims_aosp_client = NULL;
+    }
+    if (self->ims_aosp_instance) {
+        radio_instance_unref(self->ims_aosp_instance);
+        self->ims_aosp_instance = NULL;
     }
 }
 
@@ -127,18 +150,26 @@ mtk_slot_new(
     self->ims_aosp_instance = radio_instance_new_with_modem_slot_and_version(
         radio->dev, aosp_slot_name, radio->modem, radio->slot_index, radio->version);
 
-    self->ims_aosp_client = radio_client_new(self->ims_aosp_instance);
+    if (self->ims_aosp_instance) {
+        self->ims_aosp_client = radio_client_new(self->ims_aosp_instance);
 
-    /* Not getting rilConnected indication on imsAospSlot, so force it */
-    self->ims_aosp_instance->connected = TRUE;
-    radio_instance_set_enabled(self->ims_aosp_instance, TRUE);
+        /* Not getting rilConnected indication on imsAospSlot, so force it */
+        self->ims_aosp_instance->connected = TRUE;
+        radio_instance_set_enabled(self->ims_aosp_instance, TRUE);
+    }
 
     if (self->radio_ext) {
         self->ims = mtk_ims_new(slot_name, self->radio_ext);
-        self->ims_call = mtk_ims_call_new(self->radio_ext, self->ims_aosp_client);
-        self->ims_sms = mtk_ims_sms_new(self->radio_ext, self->ims_aosp_client);
+        if (self->ims_aosp_client) {
+            self->ims_call = mtk_ims_call_new(self->radio_ext,
+                self->ims_aosp_client);
+            self->ims_sms = mtk_ims_sms_new(self->radio_ext,
+                self->ims_aosp_client);
+        }
     }
 
+    g_free(slot_name);
+    g_free(aosp_slot_name);
     return slot;
 }
 
