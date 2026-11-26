@@ -89,9 +89,14 @@ for c in "${CHECKS[@]}"; do
                 "$RUNNER" ASAN_OPTIONS=detect_leaks=1:abort_on_error=1
         done;;
     tsan)
+        # GDBus hands its messages between threads with GLib's own locks,
+        # which TSan doesn't see in an uninstrumented GLib: unit_cm_dbus,
+        # the only test on D-Bus, gets a race report from GLib alone (a
+        # GDBus call on a test bus with none of our code gets the same one)
         for cc in "${COMPILERS[@]}"; do
             check "tsan-$(cc_name "$cc")" "$cc" "$TSAN_FLAGS" \
-                "setarch $(uname -m) -R $RUNNER" TSAN_OPTIONS=halt_on_error=1
+                "setarch $(uname -m) -R $RUNNER" TSAN_OPTIONS=halt_on_error=1 \
+                SKIP_UNITS=unit_cm_dbus
         done;;
     valgrind)
         check valgrind "${COMPILERS[0]}" "-O1 -g" "valgrind -q \

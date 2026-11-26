@@ -56,11 +56,20 @@ mtk_util_status_report_ref(
     guint* msg_ref)
     G_GNUC_INTERNAL;
 
-/* Comma separated addresses from an "au" variant. Free with g_free. */
+/*
+ * Comma separated IPv4 addresses from an "au" variant (NetworkManager) or
+ * an "as" one (ConnMan, whose IPv6 servers are left out). Free with g_free.
+ */
 char*
 mtk_util_dns_servers(
     GVariant* nameservers,
     guint32* count)
+    G_GNUC_INTERNAL;
+
+/* The prefix length of a dotted IPv4 netmask, 0 if it is not one */
+guint32
+mtk_util_ipv4_prefix_len(
+    const char* netmask)
     G_GNUC_INTERNAL;
 
 #endif /* MTK_UTIL_H */

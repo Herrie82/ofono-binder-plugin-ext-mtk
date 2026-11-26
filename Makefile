@@ -49,6 +49,7 @@ SRC = \
   mtk_slot.c \
   mtk_util.c \
   nm_dbus.c \
+  cm_dbus.c \
   dbus_ext.c \
   binder_util.c
 

@@ -144,6 +144,51 @@ test_dns(void)
 
 static
 void
+test_dns_connman(void)
+{
+    /* ConnMan's strings, IPv6 and all; the modem takes IPv4 */
+    static const char* servers[] = { "192.168.1.1", "fd00::1", "9.9.9.9",
+        "not an address" };
+    GVariant* v = g_variant_ref_sink(g_variant_new_strv(servers,
+        G_N_ELEMENTS(servers)));
+    GVariant* none = g_variant_ref_sink(g_variant_new_strv(servers + 1, 1));
+    guint32 count = 0;
+    char* dns = mtk_util_dns_servers(v, &count);
+
+    g_assert_cmpstr(dns, == ,"192.168.1.1, 9.9.9.9");
+    g_assert_cmpuint(count, == ,2);
+    g_free(dns);
+
+    count = 7;
+    dns = mtk_util_dns_servers(none, &count);
+    g_assert_cmpstr(dns, == ,"");
+    g_assert_cmpuint(count, == ,0);
+    g_free(dns);
+
+    g_variant_unref(v);
+    g_variant_unref(none);
+}
+
+static
+void
+test_prefix_len(void)
+{
+    g_assert_cmpuint(mtk_util_ipv4_prefix_len("255.255.255.0"), == ,24);
+    g_assert_cmpuint(mtk_util_ipv4_prefix_len("255.255.240.0"), == ,20);
+    g_assert_cmpuint(mtk_util_ipv4_prefix_len("255.255.255.255"), == ,32);
+    g_assert_cmpuint(mtk_util_ipv4_prefix_len("128.0.0.0"), == ,1);
+    g_assert_cmpuint(mtk_util_ipv4_prefix_len("0.0.0.0"), == ,0);
+
+    /* Not netmasks */
+    g_assert_cmpuint(mtk_util_ipv4_prefix_len("255.0.255.0"), == ,0);
+    g_assert_cmpuint(mtk_util_ipv4_prefix_len("255.255.255.1"), == ,0);
+    g_assert_cmpuint(mtk_util_ipv4_prefix_len("24"), == ,0);
+    g_assert_cmpuint(mtk_util_ipv4_prefix_len(""), == ,0);
+    g_assert_cmpuint(mtk_util_ipv4_prefix_len(NULL), == ,0);
+}
+
+static
+void
 test_status_report_ref(void)
 {
     static const guint8 report[] = { 2, 0x91, 0x13, 0x06, 0x2a };
@@ -180,6 +225,8 @@ main(
     g_test_add_func("/util/modem_path", test_modem_path);
     g_test_add_func("/util/at_text", test_at_text);
     g_test_add_func("/util/dns", test_dns);
+    g_test_add_func("/util/dns_connman", test_dns_connman);
+    g_test_add_func("/util/prefix_len", test_prefix_len);
     g_test_add_func("/util/status_report_ref", test_status_report_ref);
     return g_test_run();
 }
