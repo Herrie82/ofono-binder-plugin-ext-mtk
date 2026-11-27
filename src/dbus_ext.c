@@ -28,6 +28,8 @@
 #include <string.h>
 
 #define AT_COMMAND_INTERFACE OFONO_SERVICE ".FuriLabs.AT"
+#define IMS_INTERFACE OFONO_SERVICE ".mtk.IpMultimediaSystem"
+#define IMS_BEARER "Bearer"
 
 #define AT_COMMAND_MAX_LEN (1024)
 #define AT_COMMAND_MAX_PENDING (16)
@@ -38,6 +40,10 @@ struct dbus_ext {
     struct ofono_watch* watch;
     struct ofono_modem* modem; /* the one that has our interface */
     gulong modem_watch_id;
+    const char* bearer; /* "wifi", "cellular" or "" */
+    int reg_state; /* the last imsRegistrationInfo */
+    int capability;
+    int eireg_wifi; /* the last +EIREG: 1, 0, or -1 before the first */
     GHashTable* requests; /* serial => DBusExtRequest */
     guint32 last_serial;
     AtCommandDispatchFunc dispatch;
@@ -179,6 +185,82 @@ static const GDBusSignalTable at_command_signals[] = {
 };
 
 static
+DBusMessage*
+dbus_ext_ims_get_properties(
+    DBusConnection* conn,
+    DBusMessage* msg,
+    void* data)
+{
+    DBusExt* self = data;
+    DBusMessage* reply = dbus_message_new_method_return(msg);
+    DBusMessageIter it, dict;
+
+    dbus_message_iter_init_append(reply, &it);
+    dbus_message_iter_open_container(&it, DBUS_TYPE_ARRAY,
+        OFONO_PROPERTIES_ARRAY_SIGNATURE, &dict);
+    ofono_dbus_dict_append(&dict, IMS_BEARER, DBUS_TYPE_STRING,
+        &self->bearer);
+    dbus_message_iter_close_container(&it, &dict);
+    return reply;
+}
+
+static const GDBusMethodTable ims_methods[] = {
+    { GDBUS_METHOD("GetProperties",
+        NULL, GDBUS_ARGS({ "properties", "a{sv}" }),
+        dbus_ext_ims_get_properties) },
+    { }
+};
+
+static const GDBusSignalTable ims_signals[] = {
+    { GDBUS_SIGNAL("PropertyChanged",
+        GDBUS_ARGS({ "name", "s" }, { "value", "v" })) },
+    { }
+};
+
+static
+void
+dbus_ext_update_bearer(
+    DBusExt* self)
+{
+    const char* bearer = mtk_util_ims_bearer(self->reg_state,
+        self->capability, self->eireg_wifi);
+
+    if (strcmp(self->bearer, bearer) != 0) {
+        self->bearer = bearer;
+        if (self->modem) {
+            ofono_dbus_signal_property_changed(ofono_dbus_get_connection(),
+                self->path, IMS_INTERFACE, IMS_BEARER, DBUS_TYPE_STRING,
+                &self->bearer);
+        }
+    }
+}
+
+void
+dbus_ext_handle_ims_registration_info(
+    DBusExt* self,
+    int register_state,
+    int capability)
+{
+    if (self) {
+        self->reg_state = register_state;
+        self->capability = capability;
+        dbus_ext_update_bearer(self);
+    }
+}
+
+void
+dbus_ext_handle_eireg(
+    DBusExt* self,
+    const gint32* info,
+    gsize count)
+{
+    if (self) {
+        self->eireg_wifi = mtk_util_eireg_wifi(info, count) ? 1 : 0;
+        dbus_ext_update_bearer(self);
+    }
+}
+
+static
 void
 dbus_ext_modem_update(
     DBusExt* self)
@@ -192,6 +274,7 @@ dbus_ext_modem_update(
             /* The old modem may be gone, don't touch it */
             g_dbus_unregister_interface(conn, self->path,
                 AT_COMMAND_INTERFACE);
+            g_dbus_unregister_interface(conn, self->path, IMS_INTERFACE);
             self->modem = NULL;
         }
         if (modem) {
@@ -202,6 +285,10 @@ dbus_ext_modem_update(
                 self->modem = modem;
             } else {
                 DBG("Failed to register AT command interface");
+            }
+            if (self->modem && g_dbus_register_interface(conn, self->path,
+                IMS_INTERFACE, ims_methods, ims_signals, NULL, self, NULL)) {
+                ofono_modem_add_interface(modem, IMS_INTERFACE);
             }
         }
     }
@@ -230,6 +317,8 @@ dbus_ext_new(
         self->radio = radio;
         self->dispatch = dispatch;
         self->path = path;
+        self->bearer = "";
+        self->eireg_wifi = -1;
         self->requests = g_hash_table_new_full(g_direct_hash, g_direct_equal,
             NULL, dbus_ext_request_free);
         self->watch = ofono_watch_new(path);
@@ -268,9 +357,12 @@ dbus_ext_free(
         if (self->modem) {
             g_dbus_unregister_interface(ofono_dbus_get_connection(),
                 self->path, AT_COMMAND_INTERFACE);
+            g_dbus_unregister_interface(ofono_dbus_get_connection(),
+                self->path, IMS_INTERFACE);
             if (self->watch->modem == self->modem) {
                 ofono_modem_remove_interface(self->modem,
                     AT_COMMAND_INTERFACE);
+                ofono_modem_remove_interface(self->modem, IMS_INTERFACE);
             }
         }
         ofono_watch_unref(self->watch);

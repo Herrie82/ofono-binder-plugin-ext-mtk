@@ -47,6 +47,18 @@ dbus_ext_handle_atci_response(
     const void* response,
     gsize len);
 
+void
+dbus_ext_handle_ims_registration_info(
+    DBusExt* self,
+    int register_state,
+    int capability);
+
+void
+dbus_ext_handle_eireg(
+    DBusExt* self,
+    const gint32* info,
+    gsize count);
+
 #endif /* DBUS_EXT_H */
 
 /*

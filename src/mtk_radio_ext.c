@@ -377,6 +377,8 @@ mtk_radio_ext_emit_ims_registration_info(
     gint register_state,
     gint capability)
 {
+    dbus_ext_handle_ims_registration_info(self->dbus, register_state,
+        capability);
     g_signal_emit(self, mtk_radio_ext_signals[SIGNAL_IMS_REGISTRATION_INFO_CHANGED],
         0, register_state, capability);
 }

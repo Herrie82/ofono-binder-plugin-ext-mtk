@@ -117,6 +117,26 @@ mtk_util_ipv4_prefix_len(
     const char* netmask)
     G_GNUC_INTERNAL;
 
+/*
+ * The IMS bearer: "wifi", "cellular", or "" when not registered. Wi-Fi
+ * needs both the RIL's bit 0x10 in the imsRegistrationInfo capability
+ * and the modem's +EIREG saying Wi-Fi. +EIREG comes on change only, so
+ * with 0x10 and none heard yet (eireg_wifi -1) it is "" too.
+ */
+const char*
+mtk_util_ims_bearer(
+    int register_state,
+    int capability,
+    int eireg_wifi)
+    G_GNUC_INTERNAL;
+
+/* Whether +EIREG (imsRegInfoInd) reports a normal registration on Wi-Fi */
+gboolean
+mtk_util_eireg_wifi(
+    const gint32* info,
+    gsize count)
+    G_GNUC_INTERNAL;
+
 #endif /* MTK_UTIL_H */
 
 /*

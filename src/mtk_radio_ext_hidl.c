@@ -652,6 +652,7 @@ mtk_radio_ext_hidl_handle_ims_reg_info_ind(
         DBG("%s: IMS registration info indication (imsRegInfoInd):"
             " reg state: %d, reg type: %d, ext info: %d, dereg cause: %d, ims retry: %d, rat: %d, sip uri type: %d",
             self->slot, vals[0], vals[1], vals[2], vals[3], vals[4], vals[5], vals[6]);
+        dbus_ext_handle_eireg(self->dbus, vals, count);
     } else {
         DBG("%s: failed to parse imsRegInfoInd data", self->slot);
     }

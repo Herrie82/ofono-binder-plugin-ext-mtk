@@ -345,6 +345,31 @@ mtk_util_wfc_preference(
     return WFC_PREFERENCE_NONE;
 }
 
+const char*
+mtk_util_ims_bearer(
+    int register_state,
+    int capability,
+    int eireg_wifi)
+{
+    if (register_state != 1) {
+        return "";
+    }
+    if (!(capability & 0x10)) {
+        return "cellular";
+    }
+    return (eireg_wifi < 0) ? "" : eireg_wifi ? "wifi" : "cellular";
+}
+
+gboolean
+mtk_util_eireg_wifi(
+    const gint32* info,
+    gsize count)
+{
+    /* reg_state, reg_type, ext_info, dereg_cause, ims_retry, rat... */
+    return info && count >= 6 && info[0] == 1 && info[1] == 0 &&
+        info[5] == 1;
+}
+
 /*
  * Local Variables:
  * mode: C

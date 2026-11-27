@@ -379,6 +379,37 @@ test_wfc_preference(void)
         WFC_PREFERENCE_NONE);
 }
 
+static
+void
+test_ims_bearer(void)
+{
+    static const gint32 wifi[] = { 1, 0, 5, 0, 0, 1, 0 };
+    static const gint32 lte[] = { 1, 0, 5, 0, 0, 0, 0 };
+    static const gint32 nr[] = { 1, 0, 5, 0, 0, 5, 0 };
+    static const gint32 sos[] = { 1, 1, 5, 0, 0, 1, 0 };
+    static const gint32 dereg[] = { 0, 0, 0, 0, 0, 1, 0 };
+
+    g_assert_cmpstr(mtk_util_ims_bearer(0, 0x11, 1), == ,"");
+    g_assert_cmpstr(mtk_util_ims_bearer(2, 0x10, 1), == ,"");
+    g_assert_cmpstr(mtk_util_ims_bearer(1, 0x01, 1), == ,"cellular");
+    g_assert_cmpstr(mtk_util_ims_bearer(1, 0x01, -1), == ,"cellular");
+    g_assert_cmpstr(mtk_util_ims_bearer(1, 0x11, 1), == ,"wifi");
+    g_assert_cmpstr(mtk_util_ims_bearer(1, 0x10, 1), == ,"wifi");
+    /* The RIL's 0x10 alone isn't Wi-Fi: +EIREG must say so too */
+    g_assert_cmpstr(mtk_util_ims_bearer(1, 0x15, 0), == ,"cellular");
+    /* After a restart, until the next +EIREG, it can't be told */
+    g_assert_cmpstr(mtk_util_ims_bearer(1, 0x15, -1), == ,"");
+
+    g_assert(mtk_util_eireg_wifi(wifi, G_N_ELEMENTS(wifi)));
+    g_assert(mtk_util_eireg_wifi(wifi, 6));
+    g_assert(!mtk_util_eireg_wifi(wifi, 5));
+    g_assert(!mtk_util_eireg_wifi(NULL, 7));
+    g_assert(!mtk_util_eireg_wifi(lte, G_N_ELEMENTS(lte)));
+    g_assert(!mtk_util_eireg_wifi(nr, G_N_ELEMENTS(nr)));
+    g_assert(!mtk_util_eireg_wifi(sos, G_N_ELEMENTS(sos)));
+    g_assert(!mtk_util_eireg_wifi(dereg, G_N_ELEMENTS(dereg)));
+}
+
 int
 main(
     int argc,
@@ -399,5 +430,6 @@ main(
     g_test_add_func("/util/emergency_number", test_emergency_number);
     g_test_add_func("/util/country", test_country);
     g_test_add_func("/util/wfc_preference", test_wfc_preference);
+    g_test_add_func("/util/ims_bearer", test_ims_bearer);
     return g_test_run();
 }
