@@ -557,6 +557,8 @@ mtk_ims_new(
             self->radio_ext, mtk_ims_location_request, self);
         self->thresholds_id = mtk_radio_ext_add_rssi_thresholds_handler(
             self->radio_ext, mtk_ims_rssi_thresholds, self);
+        /* IMS may have registered before we started: ask now */
+        mtk_radio_ext_query_ims_registration(self->radio_ext);
     }
 
     return BINDER_EXT_IMS(self);

@@ -26,6 +26,8 @@
 typedef struct test_radio_state {
     int refs;
     int handlers;
+    int reg_queries;
+    int handlers_at_query; /* how many were there to hear the answer */
     int hangup_all;
     int wifi_enabled;
     gboolean last_wifi_on;
@@ -68,6 +70,7 @@ void test_radio_complete(int error, guint msg_ref);
 
 void test_radio_call_info(guint id, CallInfoMsgType type, const char* number);
 void test_radio_ims_reg_status(ImsRegStatusReportType status);
+void test_radio_ims_registration_info(int register_state, int capability);
 void test_radio_sms_status_report(const void* pdu, guint len);
 void test_radio_new_sms(const void* pdu, guint len);
 void test_radio_location_request(const char* account, const char* flag);

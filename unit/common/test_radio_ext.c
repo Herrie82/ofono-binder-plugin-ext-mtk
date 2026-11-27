@@ -114,6 +114,21 @@ test_radio_ims_reg_status(
 }
 
 void
+test_radio_ims_registration_info(
+    int register_state,
+    int capability)
+{
+    guint i;
+
+    for (i = 0; i < MAX_HANDLERS; i++) {
+        if (handlers[i].reg_info) {
+            handlers[i].reg_info(RADIO, register_state, capability,
+                handlers[i].user_data);
+        }
+    }
+}
+
+void
 test_radio_sms_status_report(
     const void* pdu,
     guint len)
@@ -380,6 +395,14 @@ mtk_radio_ext_set_ims_cfg_feature_value(
 {
     test_radio.cfg_feature++;
     return 1;
+}
+
+void
+mtk_radio_ext_query_ims_registration(
+    MtkRadioExt* self)
+{
+    test_radio.reg_queries++;
+    test_radio.handlers_at_query = test_radio.handlers;
 }
 
 void

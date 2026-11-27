@@ -364,6 +364,38 @@ test_state(void)
     teardown(ext);
 }
 
+/* An IMS registration made before we started is found out about */
+static
+void
+test_registered_before_start(void)
+{
+    BinderExtIms* ext = setup("");
+
+    /* Asked once, with every handler there to hear the answer */
+    g_assert_cmpint(test_radio.reg_queries, == ,1);
+    g_assert_cmpint(test_radio.handlers_at_query, == ,test_radio.handlers);
+    g_assert_cmpint(test_radio.handlers, > ,0);
+
+    binder_ext_ims_add_state_handler(ext, on_state, NULL);
+    g_assert_cmpint(binder_ext_ims_get_state(ext), == ,
+        BINDER_EXT_IMS_STATE_NOT_REGISTERED);
+
+    /* The answer, as imsRegistrationInfo */
+    test_radio_ims_registration_info(1, 5);
+    g_assert_cmpint(binder_ext_ims_get_state(ext), == ,
+        BINDER_EXT_IMS_STATE_REGISTERED);
+    g_assert_cmpint(state_changes, == ,1);
+
+    test_radio_ims_registration_info(0, 0);
+    g_assert_cmpint(binder_ext_ims_get_state(ext), == ,
+        BINDER_EXT_IMS_STATE_NOT_REGISTERED);
+    g_assert_cmpint(state_changes, == ,2);
+
+    /* Asked at start only */
+    g_assert_cmpint(test_radio.reg_queries, == ,1);
+    teardown(ext);
+}
+
 static
 void
 test_wfc_preference(void)
@@ -609,6 +641,8 @@ main(
     g_test_add_func("/ims/connman", test_connman);
     g_test_add_func("/ims/long_interface", test_long_interface);
     g_test_add_func("/ims/state", test_state);
+    g_test_add_func("/ims/registered_before_start",
+        test_registered_before_start);
     g_test_add_func("/ims/wfc_preference", test_wfc_preference);
     g_test_add_func("/ims/wifi_association", test_wifi_association);
     g_test_add_func("/ims/wfc_preference_association",
