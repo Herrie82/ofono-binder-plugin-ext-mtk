@@ -120,6 +120,21 @@ mtk_util_dns_servers(
     guint32 n = 0;
 
     if (nameservers && g_variant_is_of_type(nameservers,
+        G_VARIANT_TYPE_STRING_ARRAY)) {
+        /* ConnMan's list, which has the IPv6 servers in it too */
+        GVariantIter iter;
+        const char* server;
+
+        g_variant_iter_init(&iter, nameservers);
+        while (g_variant_iter_next(&iter, "&s", &server)) {
+            struct in_addr addr;
+
+            if (inet_pton(AF_INET, server, &addr) == 1) {
+                g_string_append_printf(dns, "%s%s", n ? ", " : "", server);
+                n++;
+            }
+        }
+    } else if (nameservers && g_variant_is_of_type(nameservers,
         G_VARIANT_TYPE("au"))) {
         const gsize length = g_variant_n_children(nameservers);
         gsize i;
@@ -137,6 +152,27 @@ mtk_util_dns_servers(
     }
     *count = n;
     return g_string_free(dns, FALSE);
+}
+
+guint32
+mtk_util_ipv4_prefix_len(
+    const char* netmask)
+{
+    struct in_addr addr;
+
+    if (netmask && inet_pton(AF_INET, netmask, &addr) == 1) {
+        const guint32 mask = ntohl(addr.s_addr);
+        guint32 len = 0;
+
+        while (len < 32 && (mask & (0x80000000u >> len))) {
+            len++;
+        }
+        /* Anything after the first zero bit makes it no netmask */
+        if (len == 32 || !(mask << len)) {
+            return len;
+        }
+    }
+    return 0;
 }
 
 /*

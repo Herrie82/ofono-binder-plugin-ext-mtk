@@ -58,6 +58,8 @@ setup(
 {
     completed = destroyed = state_changes = 0;
     test_nm_initialized = test_nm_freed = 0;
+    test_nm_found = TRUE;
+    test_cm_created = test_cm_live = 0;
     test_wifi_interface = wifi;
     return mtk_ims_new("imsSlot1", test_radio_new());
 }
@@ -159,6 +161,47 @@ test_network_manager(void)
 
 static
 void
+test_connman(void)
+{
+    BinderExtIms* ext = setup("wlan0");
+
+    /* NetworkManager is there: no ConnMan */
+    g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
+    test_radio_complete(RADIO_ERROR_NONE, 0);
+    g_assert_cmpint(test_cm_created, == ,0);
+
+    /* It's not: ConnMan gives the modem the address */
+    test_nm_found = FALSE;
+    g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
+    test_radio_complete(RADIO_ERROR_NONE, 0);
+    g_assert_cmpint(test_cm_created, == ,1);
+    g_assert_cmpint(test_cm_live, == ,1);
+    test_radio.wifi_ip = 0;
+    test_cm_address("192.168.1.244");
+    g_assert_cmpint(test_radio.wifi_ip, == ,1);
+
+    /* Each registration replaces the watch */
+    g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
+    test_radio_complete(RADIO_ERROR_NONE, 0);
+    g_assert_cmpint(test_cm_created, == ,2);
+    g_assert_cmpint(test_cm_live, == ,1);
+
+    /* None when IMS is being turned off */
+    g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_OFF));
+    test_radio_complete(RADIO_ERROR_NONE, 0);
+    g_assert_cmpint(test_cm_created, == ,2);
+    g_assert_cmpint(test_cm_live, == ,0);
+
+    /* And none left behind */
+    g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
+    test_radio_complete(RADIO_ERROR_NONE, 0);
+    g_assert_cmpint(test_cm_live, == ,1);
+    teardown(ext);
+    g_assert_cmpint(test_cm_live, == ,0);
+}
+
+static
+void
 test_long_interface(void)
 {
     /* Valid for the property, too long for a 32 byte buffer */
@@ -211,6 +254,7 @@ main(
     g_test_add_func("/ims/submit_failure", test_submit_failure);
     g_test_add_func("/ims/cancel", test_cancel);
     g_test_add_func("/ims/network_manager", test_network_manager);
+    g_test_add_func("/ims/connman", test_connman);
     g_test_add_func("/ims/long_interface", test_long_interface);
     g_test_add_func("/ims/state", test_state);
     return g_test_run();

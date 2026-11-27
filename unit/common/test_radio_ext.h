@@ -65,9 +65,15 @@ extern TestRequestState test_request;
 
 void test_request_complete(int tx_status, int error);
 
-/* Fake properties and NetworkManager */
+/* Fake properties, NetworkManager and ConnMan */
 extern const char* test_wifi_interface;
 extern int test_nm_initialized;
 extern int test_nm_freed;
+extern gboolean test_nm_found;
+extern int test_cm_created;
+extern int test_cm_live;
+
+/* Calls the live ConnMan watch's function, as an address change would */
+void test_cm_address(const char* addr);
 
 #endif /* TEST_RADIO_EXT_H */

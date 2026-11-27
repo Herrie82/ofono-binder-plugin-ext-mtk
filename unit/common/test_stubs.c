@@ -15,6 +15,7 @@
 
 #include "test_radio_ext.h"
 #include "binder_util.h"
+#include "cm_dbus.h"
 #include "nm_dbus.h"
 
 #include <ofono/log.h>
@@ -32,6 +33,12 @@ TestRequestState test_request;
 const char* test_wifi_interface = "";
 int test_nm_initialized;
 int test_nm_freed;
+gboolean test_nm_found = TRUE;
+int test_cm_created;
+int test_cm_live;
+
+static CmWatchFunc test_cm_func;
+static void* test_cm_data;
 
 void
 ofono_debug(
@@ -72,7 +79,7 @@ nm_initialize(
     void* user_data)
 {
     test_nm_initialized++;
-    return TRUE;
+    return test_nm_found;
 }
 
 void
@@ -80,6 +87,39 @@ nm_info_free(
     NMInfo* nm_info)
 {
     test_nm_freed++;
+}
+
+/* A watch is a copy of its interface name */
+CmWatch*
+cm_watch_new(
+    const char* ifname,
+    CmWatchFunc func,
+    void* user_data)
+{
+    test_cm_created++;
+    test_cm_live++;
+    test_cm_func = func;
+    test_cm_data = user_data;
+    return (CmWatch*)g_strdup(ifname);
+}
+
+void
+cm_watch_free(
+    CmWatch* watch)
+{
+    if (watch) {
+        test_cm_live--;
+        test_cm_func = NULL;
+        g_free(watch);
+    }
+}
+
+void
+test_cm_address(
+    const char* addr)
+{
+    g_assert(test_cm_func);
+    test_cm_func(addr, 24, "192.168.1.1", 1, "192.168.1.1", test_cm_data);
 }
 
 /*==========================================================================*
