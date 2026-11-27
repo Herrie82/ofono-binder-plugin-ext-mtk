@@ -207,6 +207,50 @@ test_bad_status_report(void)
     binder_ext_sms_unref(ext);
 }
 
+static int incoming;
+static guint incoming_len;
+
+static
+void
+on_incoming(
+    BinderExtSms* ext,
+    const void* data,
+    guint len,
+    void* user_data)
+{
+    incoming++;
+    incoming_len = len;
+}
+
+static
+void
+test_incoming(void)
+{
+    static const guint8 deliver[] = { 0, 0x04, 0x02, 0x81, 0x21 };
+    BinderExtSms* ext = setup();
+    const gulong id = binder_ext_sms_add_incoming_handler(ext, on_incoming,
+        NULL);
+
+    incoming = 0;
+    test_radio_new_sms(deliver, sizeof(deliver));
+    g_assert_cmpint(incoming, == ,1);
+    g_assert_cmpuint(incoming_len, == ,sizeof(deliver));
+
+    /* It's the handler's to acknowledge, either way */
+    g_assert_cmpint(test_radio.incoming_acks, == ,0);
+    binder_ext_sms_ack_incoming(ext, TRUE);
+    g_assert_cmpint(test_radio.incoming_acks, == ,1);
+    g_assert(test_radio.incoming_ack_ok);
+    binder_ext_sms_ack_incoming(ext, FALSE);
+    g_assert(!test_radio.incoming_ack_ok);
+
+    binder_ext_sms_remove_handler(ext, id);
+    test_radio_new_sms(deliver, sizeof(deliver));
+    g_assert_cmpint(incoming, == ,1);
+    binder_ext_sms_unref(ext);
+    g_assert_cmpint(test_radio.handlers, == ,0);
+}
+
 int
 main(
     int argc,
@@ -214,6 +258,7 @@ main(
 {
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/ims_sms/send", test_send);
+    g_test_add_func("/ims_sms/incoming", test_incoming);
     g_test_add_func("/ims_sms/status_report", test_status_report);
     g_test_add_func("/ims_sms/bad_status_report", test_bad_status_report);
     g_test_add_func("/ims_sms/submit_failure", test_submit_failure);
