@@ -345,6 +345,22 @@ mtk_util_wfc_preference(
     return WFC_PREFERENCE_NONE;
 }
 
+const char*
+mtk_util_wfc_preference_name(
+    guint preference)
+{
+    switch (preference) {
+    case WFC_PREFERENCE_WIFI_PREFERRED:
+        return "wifi";
+    case WFC_PREFERENCE_CELLULAR_PREFERRED:
+        return "cellular";
+    case WFC_PREFERENCE_WIFI_ONLY:
+        return "wifi-only";
+    default:
+        return "";
+    }
+}
+
 gboolean
 mtk_util_parse_econf(
     const char* conf_call_id,

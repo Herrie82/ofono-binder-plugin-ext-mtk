@@ -111,6 +111,12 @@ mtk_util_wfc_preference(
     const char* name)
     G_GNUC_INTERNAL;
 
+/* The name of a WFC_PREFERENCE, as above. "" for NONE or anything else. */
+const char*
+mtk_util_wfc_preference_name(
+    guint preference)
+    G_GNUC_INTERNAL;
+
 /* The prefix length of a dotted IPv4 netmask, 0 if it is not one */
 guint32
 mtk_util_ipv4_prefix_len(

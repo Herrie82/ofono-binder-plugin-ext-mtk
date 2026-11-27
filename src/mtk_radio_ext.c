@@ -1566,6 +1566,7 @@ mtk_radio_ext_set_wfc_profile(
 {
     mtk_radio_ext_send_untracked(self, MTK_RADIO_REQ_SET_WFC_PROFILE,
         mtk_radio_ext_ints_args, 1u, (gint32)preference);
+    dbus_ext_set_wfc_preference(self->dbus, preference);
 }
 
 void

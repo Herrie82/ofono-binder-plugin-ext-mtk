@@ -30,6 +30,7 @@
 #define AT_COMMAND_INTERFACE OFONO_SERVICE ".FuriLabs.AT"
 #define IMS_INTERFACE OFONO_SERVICE ".mtk.IpMultimediaSystem"
 #define IMS_BEARER "Bearer"
+#define IMS_WFC_PREFERENCE "WfcPreference"
 
 #define AT_COMMAND_MAX_LEN (1024)
 #define AT_COMMAND_MAX_PENDING (16)
@@ -44,6 +45,7 @@ struct dbus_ext {
     int reg_state; /* the last imsRegistrationInfo */
     int capability;
     int eireg_wifi; /* the last +EIREG: 1, 0, or -1 before the first */
+    const char* wfc_preference; /* as sent to the modem, "" before that */
     GHashTable* requests; /* serial => DBusExtRequest */
     guint32 last_serial;
     AtCommandDispatchFunc dispatch;
@@ -200,6 +202,8 @@ dbus_ext_ims_get_properties(
         OFONO_PROPERTIES_ARRAY_SIGNATURE, &dict);
     ofono_dbus_dict_append(&dict, IMS_BEARER, DBUS_TYPE_STRING,
         &self->bearer);
+    ofono_dbus_dict_append(&dict, IMS_WFC_PREFERENCE, DBUS_TYPE_STRING,
+        &self->wfc_preference);
     dbus_message_iter_close_container(&it, &dict);
     return reply;
 }
@@ -245,6 +249,23 @@ dbus_ext_handle_ims_registration_info(
         self->reg_state = register_state;
         self->capability = capability;
         dbus_ext_update_bearer(self);
+    }
+}
+
+void
+dbus_ext_set_wfc_preference(
+    DBusExt* self,
+    guint preference)
+{
+    const char* name = mtk_util_wfc_preference_name(preference);
+
+    if (self && strcmp(self->wfc_preference, name) != 0) {
+        self->wfc_preference = name;
+        if (self->modem) {
+            ofono_dbus_signal_property_changed(ofono_dbus_get_connection(),
+                self->path, IMS_INTERFACE, IMS_WFC_PREFERENCE,
+                DBUS_TYPE_STRING, &self->wfc_preference);
+        }
     }
 }
 
@@ -319,6 +340,7 @@ dbus_ext_new(
         self->path = path;
         self->bearer = "";
         self->eireg_wifi = -1;
+        self->wfc_preference = "";
         self->requests = g_hash_table_new_full(g_direct_hash, g_direct_equal,
             NULL, dbus_ext_request_free);
         self->watch = ofono_watch_new(path);

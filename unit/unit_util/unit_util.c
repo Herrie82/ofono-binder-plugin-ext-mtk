@@ -377,6 +377,16 @@ test_wfc_preference(void)
     g_assert_cmpuint(mtk_util_wfc_preference(""), == ,WFC_PREFERENCE_NONE);
     g_assert_cmpuint(mtk_util_wfc_preference("WiFi"), == ,
         WFC_PREFERENCE_NONE);
+
+    g_assert_cmpstr(mtk_util_wfc_preference_name(
+        WFC_PREFERENCE_WIFI_PREFERRED), == ,"wifi");
+    g_assert_cmpstr(mtk_util_wfc_preference_name(
+        WFC_PREFERENCE_CELLULAR_PREFERRED), == ,"cellular");
+    g_assert_cmpstr(mtk_util_wfc_preference_name(
+        WFC_PREFERENCE_WIFI_ONLY), == ,"wifi-only");
+    g_assert_cmpstr(mtk_util_wfc_preference_name(WFC_PREFERENCE_NONE), == ,
+        "");
+    g_assert_cmpstr(mtk_util_wfc_preference_name(4), == ,"");
 }
 
 static

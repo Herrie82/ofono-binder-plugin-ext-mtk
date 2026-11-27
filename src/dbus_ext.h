@@ -54,6 +54,11 @@ dbus_ext_handle_ims_registration_info(
     int capability);
 
 void
+dbus_ext_set_wfc_preference(
+    DBusExt* self,
+    guint preference);
+
+void
 dbus_ext_handle_eireg(
     DBusExt* self,
     const gint32* info,
