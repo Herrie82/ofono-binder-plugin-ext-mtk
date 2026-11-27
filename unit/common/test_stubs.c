@@ -79,9 +79,15 @@ nm_initialize(
     void (*callback)(const char* ipv4_addr, guint32 ipv4_prefix_len,
         const char* ipv4_gateway, guint32 dns_count, const char* dns_servers,
         void* user_data),
+    CmWifiFunc wifi_callback,
     void* user_data)
 {
     test_nm_initialized++;
+    if (test_nm_found) {
+        test_cm_func = callback;
+        test_cm_wifi_func = wifi_callback;
+        test_cm_data = user_data;
+    }
     return test_nm_found;
 }
 
@@ -90,6 +96,8 @@ nm_info_free(
     NMInfo* nm_info)
 {
     test_nm_freed++;
+    test_cm_func = NULL;
+    test_cm_wifi_func = NULL;
 }
 
 /* A watch is a copy of its interface name */

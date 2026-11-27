@@ -102,7 +102,7 @@ extern gboolean test_nm_found;
 extern int test_cm_created;
 extern int test_cm_live;
 
-/* Calls the live ConnMan watch's function, as an address change would */
+/* Calls the live ConnMan watch's or NetworkManager backend's function */
 void test_cm_address(const char* addr);
 /* NULL ssid: connected to no access point */
 void test_cm_wifi(const char* ssid, const char* bssid, guint strength);

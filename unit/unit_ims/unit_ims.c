@@ -264,6 +264,11 @@ test_network_manager(void)
     g_assert_cmpint(test_radio.wifi_enabled, == ,1);
     g_assert(test_radio.last_wifi_on);
 
+    /* It tells of the access point, as ConnMan does */
+    test_cm_wifi("Home", "34:97:f6:01:b9:fc", 70);
+    g_assert_cmpint(test_radio.wifi_associated, == ,1);
+    g_assert(test_radio.last_associated);
+
     g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
     test_radio_complete(RADIO_ERROR_NONE, 0);
     g_assert_cmpint(test_nm_initialized, == ,2);
