@@ -3,4 +3,46 @@ ofono binder plugin MTK extension
 
 This plugin sets up IMS for devices using HIDL mtkradioex 1.x, 2.0 or 3.0 and AIDL mtkradioex.
 
-It currently implements voice over lte and sms over ims
+It currently implements voice over lte and sms over ims, and tells the
+modem what it needs to know for voice over Wi-Fi.
+
+Configuration
+-------------
+
+The extension is enabled per slot, or for all of them in [Settings], in
+ofono-binder-plugin's configuration (see mtk.conf):
+
+  [Settings]
+  extPlugin = mtk
+
+It takes one parameter, after a colon:
+
+  extPlugin = mtk:wfcPreference=wifi
+
+wfcPreference is the Wi-Fi calling preference the modem is given:
+wifi (Wi-Fi preferred), cellular (cellular preferred) or wifi-only.
+Without it the modem keeps its own.
+
+Wi-Fi calling
+-------------
+
+The modem is told of Wi-Fi the way MediaTek's own Wi-Fi calling service
+tells it: that Wi-Fi is on, which access point we're on and how well we
+hear it, our address, and the country when it asks where we are. The
+country comes from the mobile-broadband-provider-info database.
+
+The Wi-Fi interface is the one the wifi.interface property names, or
+else wlan0 if there is one. The address comes from NetworkManager, or
+from ConnMan without it. The access point and the signal level only come
+from ConnMan.
+
+Over HIDL this needs mtkradioex 3.0; 1.x and 2.0 only get the Wi-Fi state
+and the address.
+
+AT commands
+-----------
+
+Each modem with the extension gets the org.ofono.FuriLabs.AT interface,
+with one method, SendCommand(string command) -> string response. It
+sends the command over the RIL's AT command channel (HIDL mtkradioex 3.0,
+or AIDL IMtkRadioExModem). Only root may call it.
