@@ -385,6 +385,49 @@ mtk_radio_ext_hidl_handle_indication(
     return TRUE;
 }
 
+/*
+ * gbinder_reader_read_hidl_struct() only checks the outer buffer. Make sure
+ * that the strings it points to are in the transaction and NUL terminated.
+ */
+static
+gboolean
+mtk_radio_ext_hidl_strings_valid(
+    GBinderReader* reader,
+    const GBinderHidlString* const* strings,
+    guint count)
+{
+    GPtrArray* buffers = g_ptr_array_new_with_free_func((GDestroyNotify)
+        gbinder_buffer_free);
+    GBinderBuffer* buf;
+    gboolean valid = TRUE;
+    guint i, k;
+
+    while ((buf = gbinder_reader_read_buffer(reader)) != NULL) {
+        g_ptr_array_add(buffers, buf);
+    }
+
+    for (i = 0; i < count && valid; i++) {
+        const GBinderHidlString* s = strings[i];
+
+        if (s->data.str) {
+            const gsize addr = (gsize)s->data.str;
+
+            valid = FALSE;
+            for (k = 0; k < buffers->len && !valid; k++) {
+                const GBinderBuffer* b = g_ptr_array_index(buffers, k);
+                const gsize start = (gsize)b->data;
+
+                valid = addr >= start && addr - start < b->size &&
+                    s->len < b->size - (addr - start) &&
+                    !s->data.str[s->len];
+            }
+        }
+    }
+
+    g_ptr_array_free(buffers, TRUE);
+    return valid;
+}
+
 static const IncomingCallNotification*
 mtk_radio_ext_hidl_read_incoming_call_notification(
     MtkRadioExt* self,
@@ -396,6 +439,18 @@ mtk_radio_ext_hidl_read_incoming_call_notification(
     gbinder_reader_copy(&reader, args);
     notification = gbinder_reader_read_hidl_struct(&reader, IncomingCallNotification);
     if (notification) {
+        const GBinderHidlString* strings[] = {
+            &notification->callId, &notification->number,
+            &notification->type, &notification->callMode,
+            &notification->seqNo, &notification->redirectNumber,
+            &notification->toNumber
+        };
+
+        if (!mtk_radio_ext_hidl_strings_valid(&reader, strings,
+            G_N_ELEMENTS(strings))) {
+            ofono_warn("%s: malformed IncomingCallNotification", self->slot);
+            return NULL;
+        }
         DBG("%s: IncomingCallNotification callId:%s number:%s type:%s\n"
             "callMode:%s seqNo:%s redirectNumber:%s toNumber:%s",
             self->slot,
@@ -524,11 +579,11 @@ mtk_radio_ext_hidl_handle_ims_reg_info_ind(
     const GBinderReader* args)
 {
     GBinderReader reader;
-    gsize count = 0, size = 0;
+    gsize count = 0;
     const gint32* vals;
 
     gbinder_reader_copy(&reader, args);
-    vals = gbinder_reader_read_hidl_vec(&reader, &count, &size);
+    vals = gbinder_reader_read_hidl_vec1(&reader, &count, sizeof(gint32));
     if (vals && count >= 7) {
         DBG("%s: IMS registration info indication (imsRegInfoInd):"
             " reg state: %d, reg type: %d, ext info: %d, dereg cause: %d, ims retry: %d, rat: %d, sip uri type: %d",
