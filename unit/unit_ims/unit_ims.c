@@ -416,6 +416,7 @@ static
 void
 test_wfc_preference_association(void)
 {
+    static const gint32 levels[] = { -75 };
     BinderExtIms* ext = setup_connman_with(WFC_PREFERENCE_WIFI_PREFERRED);
 
     /* Once on registration, again for each access point */
@@ -424,9 +425,15 @@ test_wfc_preference_association(void)
     g_assert_cmpint(test_radio.wfc_profiles, == ,2);
     g_assert_cmpuint(test_radio.last_wfc, == ,WFC_PREFERENCE_WIFI_PREFERRED);
 
-    /* Not for the strength alone, nor for Wi-Fi going away */
+    /* Not for the strength alone, even past a level the modem asked for */
     test_cm_wifi("Home", "34:97:f6:01:b9:fc", 20);
     g_assert_cmpint(test_radio.wfc_profiles, == ,2);
+    test_radio_rssi_thresholds(TRUE, levels, G_N_ELEMENTS(levels));
+    test_cm_wifi("Home", "34:97:f6:01:b9:fc", 70);
+    g_assert_cmpint(test_radio.signal_levels, == ,3);
+    g_assert_cmpint(test_radio.wfc_profiles, == ,2);
+
+    /* Nor for Wi-Fi going away */
     test_cm_wifi(NULL, NULL, 0);
     g_assert_cmpint(test_radio.wfc_profiles, == ,2);
 
