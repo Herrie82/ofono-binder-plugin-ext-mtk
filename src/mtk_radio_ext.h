@@ -125,9 +125,8 @@ mtk_radio_ext_set_ims_cfg(
 void
 mtk_radio_ext_set_wifi_enabled(
     MtkRadioExt* self,
-    char* ifname,
-    guint32 is_wifi_enabled,
-    guint32 is_flight_mode_on);
+    const char* ifname,
+    gboolean wifi_on);
 
 void
 mtk_radio_ext_set_wifi_ip_address(

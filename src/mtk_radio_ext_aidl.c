@@ -108,13 +108,14 @@ mtk_radio_ext_aidl_set_wifi_enabled_args(
     GBinderWriter* args,
     va_list va)
 {
-    char* ifname = va_arg(va, char*);
+    const char* ifname = va_arg(va, const char*);
     guint32 is_wifi_enabled = va_arg(va, guint32);
-    guint32 is_flight_mode_on = va_arg(va, guint32);
+    /* WIFI_ENABLE_CAUSE, named isFlightModeOn in the interface */
+    guint32 cause = va_arg(va, guint32);
 
     gbinder_writer_append_string16(args, ifname);
     gbinder_writer_append_int32(args, is_wifi_enabled);
-    gbinder_writer_append_int32(args, is_flight_mode_on);
+    gbinder_writer_append_int32(args, cause);
 }
 
 static void

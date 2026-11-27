@@ -28,6 +28,7 @@ typedef struct test_radio_state {
     int handlers;
     int hangup_all;
     int wifi_enabled;
+    gboolean last_wifi_on;
     int wifi_ip;
     int cfg_feature;
     int set_enabled;

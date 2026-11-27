@@ -1204,14 +1204,20 @@ mtk_radio_ext_set_ims_cfg(
 void
 mtk_radio_ext_set_wifi_enabled(
     MtkRadioExt* self,
-    char* ifname,
-    guint32 is_wifi_enabled,
-    guint32 is_flight_mode_on)
+    const char* ifname,
+    gboolean wifi_on)
 {
+    /*
+     * Not a flight mode flag: without WIFI_ENABLE_CAUSE_SEND_WIFI the RIL
+     * never tells the modem Wi-Fi is up. Airplane mode is left out.
+     */
+    const guint32 cause = WIFI_ENABLE_CAUSE_SEND_WIFI |
+        (wifi_on ? WIFI_ENABLE_CAUSE_WIFI_ON : 0);
+    const guint32 enabled = wifi_on ? 1 : 0;
+
     /* setWifiEnabledResponse is in IMtkRadioExResponse, which we don't need */
     mtk_radio_ext_send_untracked(self, MTK_RADIO_REQ_SET_WIFI_ENABLED,
-        self->iface->set_wifi_enabled_args,
-        ifname, is_wifi_enabled, is_flight_mode_on);
+        self->iface->set_wifi_enabled_args, ifname, enabled, cause);
 }
 
 void

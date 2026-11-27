@@ -49,6 +49,19 @@ typedef enum ims_feature_type {
     FEATURE_TYPE_UT_OVER_WIFI = 5,
 } IMS_FEATURE_TYPE;
 
+/*
+ * setWifiEnabled's third value (WifiPdnHandler's generateWifiEnableCause).
+ * The RIL sends AT+EWIFIEN only with SEND_WIFI, AT+EWIFIAPM only with
+ * SEND_APM.
+ */
+typedef enum wifi_enable_cause {
+    WIFI_ENABLE_CAUSE_WFC_IN_APM = 0x01,
+    WIFI_ENABLE_CAUSE_WIFI_ON = 0x02,
+    WIFI_ENABLE_CAUSE_SEND_WIFI = 0x04,
+    WIFI_ENABLE_CAUSE_APM_ON = 0x08,
+    WIFI_ENABLE_CAUSE_SEND_APM = 0x10,
+} WIFI_ENABLE_CAUSE;
+
 /* TelephonyManager.NETWORK_TYPES */
 /* note: the numeric values are different from RADIO_TECH enum */
 typedef enum network_type {
