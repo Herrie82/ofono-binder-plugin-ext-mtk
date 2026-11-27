@@ -1424,6 +1424,9 @@ mtk_radio_ext_set_wifi_ip_address(
         dns_servers ? dns_servers : "");
 }
 
+/* What the RIL takes for "the SNR is not known" (MtkRadioExImpl) */
+#define MTK_WIFI_SNR_UNKNOWN 60
+
 /* (guint count, gint32 values...), the same over HIDL and AIDL */
 static
 void
@@ -1500,9 +1503,12 @@ mtk_radio_ext_set_wifi_signal_level(
     MtkRadioExt* self,
     gint32 rssi)
 {
-    /* The RSSI, and an SNR that we don't know of */
+    /*
+     * The RSSI and an unknown SNR: the RIL sends 60 as "unknow", while 0
+     * would be a real, hopeless SNR.
+     */
     mtk_radio_ext_send_untracked(self, MTK_RADIO_REQ_SET_WIFI_SIGNAL_LEVEL,
-        mtk_radio_ext_ints_args, 2u, rssi, (gint32)0);
+        mtk_radio_ext_ints_args, 2u, rssi, (gint32)MTK_WIFI_SNR_UNKNOWN);
 }
 
 void
