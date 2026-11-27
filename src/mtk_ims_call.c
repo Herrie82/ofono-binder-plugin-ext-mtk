@@ -324,7 +324,7 @@ mtk_ims_call_dial(
     if (iface_aidl == RADIO_AIDL_INTERFACE_NONE) {
         /* HIDL: write RadioDial struct with hidl strings */
         dialInfo = gbinder_writer_new0(&writer, RadioDial);
-        dialInfo->clir = clir;
+        dialInfo->clir = (RADIO_CLIR)clir;
         binder_copy_hidl_string(&writer, &dialInfo->address, number);
 
         /* Write the parent structure */
@@ -344,7 +344,7 @@ mtk_ims_call_dial(
         initial_size = gbinder_writer_bytes_written(&writer);
         gbinder_writer_append_int32(&writer, -1); /* size placeholder */
         gbinder_writer_append_string16(&writer, number);
-        gbinder_writer_append_int32(&writer, clir);
+        gbinder_writer_append_int32(&writer, (gint32)clir);
         gbinder_writer_append_int32(&writer, 0); /* UUS info array size */
         gbinder_writer_overwrite_int32(&writer, initial_size,
             gbinder_writer_bytes_written(&writer) - initial_size);

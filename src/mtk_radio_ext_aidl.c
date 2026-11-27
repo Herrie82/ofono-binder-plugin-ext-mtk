@@ -978,6 +978,13 @@ mtk_radio_ext_aidl_initialize(
     return TRUE;
 }
 
+/*
+ * The tables below first set every code to -1 (unsupported) and then the
+ * ones the interface has, which is what -Woverride-init warns about.
+ */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Woverride-init"
+
 const MtkRadioExtIface mtk_radio_ext_iface_aidl = {
     .type = MTK_RADIO_IFACE_AIDL,
     .version = MTK_RADIO_INTERFACE_NONE,
@@ -1035,3 +1042,5 @@ const MtkRadioExtIface mtk_radio_ext_iface_aidl = {
     .set_wifi_ip_address_args = mtk_radio_ext_aidl_set_wifi_ip_address_args,
     .initialize = mtk_radio_ext_aidl_initialize
 };
+
+#pragma GCC diagnostic pop
