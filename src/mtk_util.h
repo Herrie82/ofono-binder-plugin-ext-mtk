@@ -73,8 +73,8 @@ mtk_util_is_emergency_number(
     G_GNUC_INTERNAL;
 
 /*
- * Comma separated IPv4 addresses from an "au" variant (NetworkManager) or
- * an "as" one (ConnMan, whose IPv6 servers are left out). Free with g_free.
+ * IPv4 addresses joined by "," (no space), from an "au" (NetworkManager)
+ * or "as" (ConnMan, IPv6 skipped) variant. Free with g_free.
  */
 char*
 mtk_util_dns_servers(

@@ -152,7 +152,7 @@ mtk_util_dns_servers(
             struct in_addr addr;
 
             if (inet_pton(AF_INET, server, &addr) == 1) {
-                g_string_append_printf(dns, "%s%s", n ? ", " : "", server);
+                g_string_append_printf(dns, "%s%s", n ? "," : "", server);
                 n++;
             }
         }
@@ -167,7 +167,7 @@ mtk_util_dns_servers(
 
             g_variant_get_child(nameservers, i, "u", &addr);
             if (inet_ntop(AF_INET, &addr, ip, sizeof(ip))) {
-                g_string_append_printf(dns, "%s%s", n ? ", " : "", ip);
+                g_string_append_printf(dns, "%s%s", n ? "," : "", ip);
                 n++;
             }
         }

@@ -133,7 +133,7 @@ test_dns(void)
     guint32 count = 0;
     char* dns = mtk_util_dns_servers(v, &count);
 
-    g_assert_cmpstr(dns, == ,"8.8.8.8, 1.1.1.1");
+    g_assert_cmpstr(dns, == ,"8.8.8.8,1.1.1.1");
     g_assert_cmpuint(count, == ,2);
     g_free(dns);
 
@@ -163,7 +163,7 @@ test_dns_connman(void)
     guint32 count = 0;
     char* dns = mtk_util_dns_servers(v, &count);
 
-    g_assert_cmpstr(dns, == ,"192.168.1.1, 9.9.9.9");
+    g_assert_cmpstr(dns, == ,"192.168.1.1,9.9.9.9");
     g_assert_cmpuint(count, == ,2);
     g_free(dns);
 
