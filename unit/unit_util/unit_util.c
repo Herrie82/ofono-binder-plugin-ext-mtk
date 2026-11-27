@@ -85,7 +85,15 @@ test_modem_path(void)
     g_assert(!mtk_util_modem_path("imsSlot"));
     g_assert(!mtk_util_modem_path("imsSlot0"));
     g_assert(!mtk_util_modem_path("imsSlotx"));
-    g_assert(!mtk_util_modem_path("slot1"));
+
+    /* AIDL names its slots slotN */
+    path = mtk_util_modem_path("slot2");
+    g_assert_cmpstr(path, == ,"/ril_1");
+    g_free(path);
+    g_assert(!mtk_util_modem_path("slot0"));
+    g_assert(!mtk_util_modem_path("slot"));
+    g_assert(!mtk_util_modem_path("Slot1"));
+    g_assert(!mtk_util_modem_path("slot1x"));
 }
 
 static
