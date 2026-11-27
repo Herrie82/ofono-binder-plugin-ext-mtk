@@ -343,6 +343,111 @@ test_state(void)
 }
 
 static
+BinderExtIms*
+setup_connman(void)
+{
+    BinderExtIms* ext = setup("wlan0");
+
+    test_nm_found = FALSE;
+    g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
+    test_radio_complete(RADIO_ERROR_NONE, 0);
+    g_assert_cmpint(test_cm_live, == ,1);
+    return ext;
+}
+
+static
+void
+test_wifi_association(void)
+{
+    BinderExtIms* ext = setup_connman();
+
+    /* The access point, then the signal level that goes with it */
+    test_cm_wifi("Home", "34:97:f6:01:b9:fc", 70);
+    g_assert_cmpint(test_radio.wifi_associated, == ,1);
+    g_assert(test_radio.last_associated);
+    g_assert_cmpstr(test_radio.last_ssid, == ,"Home");
+    g_assert_cmpstr(test_radio.last_bssid, == ,"34:97:f6:01:b9:fc");
+    g_assert_cmpuint(test_radio.last_mtu, == ,1500);
+    g_assert_cmpstr(test_radio.last_mac, == ,"a2:37:5a:4d:cd:76");
+    g_assert_cmpint(test_radio.signal_levels, == ,1);
+    g_assert_cmpint(test_radio.last_rssi, == ,-50);
+
+    /* Only the strength: nothing, as long as the modem asks for nothing */
+    test_cm_wifi("Home", "34:97:f6:01:b9:fc", 20);
+    g_assert_cmpint(test_radio.wifi_associated, == ,1);
+    g_assert_cmpint(test_radio.signal_levels, == ,1);
+
+    /* Another access point */
+    test_cm_wifi("Home", "34:97:f6:01:b9:fd", 70);
+    g_assert_cmpint(test_radio.wifi_associated, == ,2);
+    g_assert_cmpstr(test_radio.last_bssid, == ,"34:97:f6:01:b9:fd");
+    g_assert_cmpint(test_radio.signal_levels, == ,2);
+
+    /* None: our own address still goes along, once */
+    test_cm_wifi(NULL, NULL, 0);
+    g_assert_cmpint(test_radio.wifi_associated, == ,3);
+    g_assert(!test_radio.last_associated);
+    g_assert_cmpstr(test_radio.last_mac, == ,"a2:37:5a:4d:cd:76");
+    test_cm_wifi(NULL, NULL, 0);
+    g_assert_cmpint(test_radio.wifi_associated, == ,3);
+    g_assert_cmpint(test_radio.signal_levels, == ,2);
+
+    /* Back, and once more after IMS is registered again: a new watch */
+    test_cm_wifi("Home", "34:97:f6:01:b9:fc", 70);
+    g_assert_cmpint(test_radio.wifi_associated, == ,4);
+    g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
+    test_radio_complete(RADIO_ERROR_NONE, 0);
+    test_cm_wifi("Home", "34:97:f6:01:b9:fc", 70);
+    g_assert_cmpint(test_radio.wifi_associated, == ,5);
+    g_assert(test_radio.last_associated);
+    teardown(ext);
+}
+
+static
+void
+test_signal_level(void)
+{
+    static const gint32 levels[] = { -90, -75, -85 };
+    BinderExtIms* ext = setup_connman();
+
+    /* Asked before there's an access point: nothing to say yet */
+    test_radio_rssi_thresholds(TRUE, levels, G_N_ELEMENTS(levels));
+    g_assert_cmpint(test_radio.signal_levels, == ,0);
+
+    test_cm_wifi("Home", "34:97:f6:01:b9:fc", 65);
+    g_assert_cmpint(test_radio.signal_levels, == ,1);
+    g_assert_cmpint(test_radio.last_rssi, == ,-55);
+
+    /* Past -75 and -85, as asked: said. Not past any: not. */
+    test_cm_wifi("Home", "34:97:f6:01:b9:fc", 40);
+    g_assert_cmpint(test_radio.signal_levels, == ,2);
+    g_assert_cmpint(test_radio.last_rssi, == ,-80);
+    test_cm_wifi("Home", "34:97:f6:01:b9:fc", 38);
+    g_assert_cmpint(test_radio.signal_levels, == ,2);
+    test_cm_wifi("Home", "34:97:f6:01:b9:fc", 33);
+    g_assert_cmpint(test_radio.signal_levels, == ,3);
+    g_assert_cmpint(test_radio.last_rssi, == ,-87);
+    test_cm_wifi("Home", "34:97:f6:01:b9:fc", 25);
+    g_assert_cmpint(test_radio.signal_levels, == ,4);
+    g_assert_cmpint(test_radio.last_rssi, == ,-95);
+
+    /* New levels: where the signal is against them, at once */
+    test_radio_rssi_thresholds(TRUE, levels, 1);
+    g_assert_cmpint(test_radio.signal_levels, == ,5);
+    test_cm_wifi("Home", "34:97:f6:01:b9:fc", 31);
+    g_assert_cmpint(test_radio.signal_levels, == ,6);
+    g_assert_cmpint(test_radio.last_rssi, == ,-89);
+    test_cm_wifi("Home", "34:97:f6:01:b9:fc", 70);
+    g_assert_cmpint(test_radio.signal_levels, == ,6);
+
+    /* Not wanted any more */
+    test_radio_rssi_thresholds(FALSE, NULL, 0);
+    test_cm_wifi("Home", "34:97:f6:01:b9:fc", 10);
+    g_assert_cmpint(test_radio.signal_levels, == ,6);
+    teardown(ext);
+}
+
+static
 void
 test_location(void)
 {
@@ -407,6 +512,8 @@ main(
     g_test_add_func("/ims/connman", test_connman);
     g_test_add_func("/ims/long_interface", test_long_interface);
     g_test_add_func("/ims/state", test_state);
+    g_test_add_func("/ims/wifi_association", test_wifi_association);
+    g_test_add_func("/ims/signal_level", test_signal_level);
     g_test_add_func("/ims/location", test_location);
     return g_test_run();
 }

@@ -66,6 +66,11 @@
     "/usr/share/mobile-broadband-provider-info/serviceproviders.xml"
 #endif
 
+/* ConnMan's strength is the RSSI plus 120, capped at 100 */
+#define MTK_IMS_RSSI(strength) ((gint32)(strength) - 120)
+
+#define MTK_IMS_MAX_THRESHOLDS (8)
+
 typedef GObjectClass MtkImsClass;
 typedef struct mtk_ims {
     GObject parent;
@@ -77,7 +82,20 @@ typedef struct mtk_ims {
     gulong reg_status_id;
     gulong reg_info_id;
     gulong location_id;
+    gulong thresholds_id;
     struct ofono_watch* watch;
+    /* What the modem was last told of the access point */
+    gboolean associated;
+    char* ssid;
+    char* bssid;
+    guint mtu;
+    char* mac;
+    gint32 rssi;
+    /* The signal levels the modem wants to hear of */
+    gboolean rssi_monitor;
+    gint32 thresholds[MTK_IMS_MAX_THRESHOLDS];
+    guint n_thresholds;
+    guint rssi_band;
     char ifname[PROP_VALUE_MAX];
 } MtkIms;
 
@@ -232,6 +250,109 @@ mtk_ims_nm_callback_wrapper(
         dns_servers);
 }
 
+/* How many of the thresholds the signal is at or above */
+static
+guint
+mtk_ims_rssi_band(
+    MtkIms* self,
+    gint32 rssi)
+{
+    guint i, band = 0;
+
+    for (i = 0; i < self->n_thresholds; i++) {
+        if (rssi >= self->thresholds[i]) {
+            band++;
+        }
+    }
+    return band;
+}
+
+static
+void
+mtk_ims_send_signal_level(
+    MtkIms* self)
+{
+    self->rssi_band = mtk_ims_rssi_band(self, self->rssi);
+    mtk_radio_ext_set_wifi_signal_level(self->radio_ext, self->rssi);
+}
+
+static
+void
+mtk_ims_forget_wifi(
+    MtkIms* self)
+{
+    self->associated = FALSE;
+    g_free(self->ssid);
+    g_free(self->bssid);
+    g_free(self->mac);
+    self->ssid = self->bssid = self->mac = NULL;
+    self->mtu = 0;
+}
+
+/*
+ * The modem needs the access point before the address. The signal level
+ * goes with it, then only when it crosses a level the modem asked for.
+ */
+static
+void
+mtk_ims_wifi_changed(
+    const CmWifi* wifi,
+    void* user_data)
+{
+    MtkIms* self = THIS(user_data);
+
+    if (!wifi) {
+        if (self->associated) {
+            mtk_radio_ext_set_wifi_associated(self->radio_ext, self->ifname,
+                FALSE, NULL, NULL, 0, self->mac);
+        }
+        mtk_ims_forget_wifi(self);
+        return;
+    }
+
+    self->rssi = MTK_IMS_RSSI(wifi->strength);
+    if (!self->associated || g_strcmp0(wifi->ssid, self->ssid) ||
+        g_strcmp0(wifi->bssid, self->bssid) || wifi->mtu != self->mtu ||
+        g_strcmp0(wifi->mac, self->mac)) {
+        mtk_ims_forget_wifi(self);
+        self->associated = TRUE;
+        self->ssid = g_strdup(wifi->ssid);
+        self->bssid = g_strdup(wifi->bssid);
+        self->mtu = wifi->mtu;
+        self->mac = g_strdup(wifi->mac);
+        mtk_radio_ext_set_wifi_associated(self->radio_ext, self->ifname, TRUE,
+            wifi->ssid, wifi->bssid, wifi->mtu, wifi->mac);
+        mtk_ims_send_signal_level(self);
+    } else if (self->rssi_monitor &&
+        mtk_ims_rssi_band(self, self->rssi) != self->rssi_band) {
+        mtk_ims_send_signal_level(self);
+    }
+}
+
+static
+void
+mtk_ims_rssi_thresholds(
+    MtkRadioExt* radio,
+    gboolean enabled,
+    const gint32* thresholds,
+    guint count,
+    void* user_data)
+{
+    MtkIms* self = THIS(user_data);
+    guint i;
+
+    self->rssi_monitor = enabled;
+    self->n_thresholds = MIN(count, MTK_IMS_MAX_THRESHOLDS);
+    for (i = 0; i < self->n_thresholds; i++) {
+        self->thresholds[i] = thresholds[i];
+    }
+
+    /* Where the signal is now, against the new levels */
+    if (enabled && self->associated) {
+        mtk_ims_send_signal_level(self);
+    }
+}
+
 /* The country of the network we're on, or else of the SIM's */
 static
 char*
@@ -320,6 +441,8 @@ mtk_ims_set_registration(
     nm_info_free(&self->nm_info);
     cm_watch_free(self->cm_watch);
     self->cm_watch = NULL;
+    /* A new watch tells it all again */
+    mtk_ims_forget_wifi(self);
     if (have_wifi_interface && enabled) {
         if (nm_initialize(&self->nm_info, self->ifname, mtk_ims_nm_callback_wrapper, self)) {
             DBG("NM initialization successful for interface %s", self->ifname);
@@ -328,7 +451,7 @@ mtk_ims_set_registration(
             DBG("NM initialization failed for interface %s, watching ConnMan",
                 self->ifname);
             self->cm_watch = cm_watch_new(self->ifname,
-                mtk_ims_nm_callback_wrapper, self);
+                mtk_ims_nm_callback_wrapper, mtk_ims_wifi_changed, self);
         }
     }
 
@@ -420,6 +543,8 @@ mtk_ims_new(
             self->radio_ext, mtk_ims_registration_info_changed, self);
         self->location_id = mtk_radio_ext_add_location_request_handler(
             self->radio_ext, mtk_ims_location_request, self);
+        self->thresholds_id = mtk_radio_ext_add_rssi_thresholds_handler(
+            self->radio_ext, mtk_ims_rssi_thresholds, self);
     }
 
     return BINDER_EXT_IMS(self);
@@ -441,10 +566,12 @@ mtk_ims_finalize(
     mtk_radio_ext_remove_handler(self->radio_ext, self->reg_status_id);
     mtk_radio_ext_remove_handler(self->radio_ext, self->reg_info_id);
     mtk_radio_ext_remove_handler(self->radio_ext, self->location_id);
+    mtk_radio_ext_remove_handler(self->radio_ext, self->thresholds_id);
     mtk_radio_ext_unref(self->radio_ext);
     if (self->watch) {
         ofono_watch_unref(self->watch);
     }
+    mtk_ims_forget_wifi(self);
     g_free(self->slot);
 
     G_OBJECT_CLASS(PARENT_CLASS)->finalize(object);

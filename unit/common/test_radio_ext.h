@@ -100,5 +100,7 @@ extern int test_cm_live;
 
 /* Calls the live ConnMan watch's function, as an address change would */
 void test_cm_address(const char* addr);
+/* NULL ssid: connected to no access point */
+void test_cm_wifi(const char* ssid, const char* bssid, guint strength);
 
 #endif /* TEST_RADIO_EXT_H */

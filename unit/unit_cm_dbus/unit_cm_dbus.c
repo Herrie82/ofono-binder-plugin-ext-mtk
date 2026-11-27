@@ -42,6 +42,11 @@ typedef struct fake_service {
     const char* netmask;
     const char* gateway;
     const char* const* dns;
+    const char* ssid;
+    const char* bssid;
+    const char* mac;
+    guint16 mtu;
+    guint8 strength;
 } FakeService;
 
 static const char* const test_dns[] = { "192.168.1.1", "fd00::1", NULL };
@@ -76,13 +81,29 @@ fake_service_props(
     g_variant_builder_add(&props, "{sv}", "State",
         g_variant_new_string(s->state));
     g_variant_builder_add(&props, "{sv}", "Strength",
-        g_variant_new_byte(70));
+        g_variant_new_byte(s->strength));
+    if (s->ssid) {
+        g_variant_builder_add(&props, "{sv}", "Name",
+            g_variant_new_string(s->ssid));
+    }
+    if (s->bssid) {
+        g_variant_builder_add(&props, "{sv}", "BSSID",
+            g_variant_new_string(s->bssid));
+    }
 
     g_variant_builder_init(&ethernet, G_VARIANT_TYPE_VARDICT);
     g_variant_builder_add(&ethernet, "{sv}", "Method",
         g_variant_new_string("auto"));
     g_variant_builder_add(&ethernet, "{sv}", "Interface",
         g_variant_new_string(s->iface));
+    if (s->mac) {
+        g_variant_builder_add(&ethernet, "{sv}", "Address",
+            g_variant_new_string(s->mac));
+    }
+    if (s->mtu) {
+        g_variant_builder_add(&ethernet, "{sv}", "MTU",
+            g_variant_new_uint16(s->mtu));
+    }
     g_variant_builder_add(&props, "{sv}", "Ethernet",
         g_variant_builder_end(&ethernet));
 
@@ -238,6 +259,11 @@ cm_add(
     s->netmask = "255.255.255.0";
     s->gateway = "192.168.1.1";
     s->dns = test_dns;
+    s->ssid = "Home";
+    s->bssid = "34:97:f6:01:b9:fc";
+    s->mac = "A2:37:5A:4D:CD:76";
+    s->mtu = 1500;
+    s->strength = 70;
     return s;
 }
 
@@ -246,6 +272,14 @@ cm_add(
  *==========================================================================*/
 
 static int calls;
+static int wifi_calls;
+static GString* order;      /* "a" for an address, "w" for Wi-Fi */
+static gboolean last_wifi;
+static char* last_ssid;
+static char* last_bssid;
+static char* last_mac;
+static guint last_mtu;
+static guint last_strength;
 static char* last_addr;
 static guint32 last_prefix;
 static char* last_gateway;
@@ -264,6 +298,7 @@ on_address(
 {
     g_assert(user_data == &calls);
     calls++;
+    g_string_append_c(order, 'a');
     g_free(last_addr);
     g_free(last_gateway);
     g_free(last_dns);
@@ -272,6 +307,30 @@ on_address(
     last_gateway = g_strdup(gateway);
     last_dns_count = dns_count;
     last_dns = g_strdup(dns);
+}
+
+static
+void
+on_wifi(
+    const CmWifi* wifi,
+    void* user_data)
+{
+    g_assert(user_data == &calls);
+    wifi_calls++;
+    g_string_append_c(order, 'w');
+    g_clear_pointer(&last_ssid, g_free);
+    g_clear_pointer(&last_bssid, g_free);
+    g_clear_pointer(&last_mac, g_free);
+    last_wifi = wifi != NULL;
+    if (wifi) {
+        last_ssid = g_strdup(wifi->ssid);
+        last_bssid = g_strdup(wifi->bssid);
+        last_mac = g_strdup(wifi->mac);
+        last_mtu = wifi->mtu;
+        last_strength = wifi->strength;
+    } else {
+        last_mtu = last_strength = 0;
+    }
 }
 
 static
@@ -299,6 +358,24 @@ wait_calls(
         g_source_remove(id);
     }
     g_assert_cmpint(calls, == ,n);
+}
+
+/* The same, for the Wi-Fi details */
+static
+void
+wait_wifi(
+    int n)
+{
+    gboolean timeout = FALSE;
+    const guint id = g_timeout_add(WAIT_MS, timed_out, &timeout);
+
+    while (wifi_calls < n && !timeout) {
+        g_main_context_iteration(NULL, TRUE);
+    }
+    if (!timeout) {
+        g_source_remove(id);
+    }
+    g_assert_cmpint(wifi_calls, == ,n);
 }
 
 /* Runs the loop until ConnMan has been asked that many times in all */
@@ -337,12 +414,13 @@ setup(void)
 {
     CmWatch* watch;
 
-    calls = 0;
+    calls = wifi_calls = 0;
+    g_string_truncate(order, 0);
     cm_count = 0;
     cm_queries = 0;
     cm_hold = FALSE;
     g_ptr_array_set_size(cm_held, 0);
-    watch = cm_watch_new("wlan0", on_address, &calls);
+    watch = cm_watch_new("wlan0", on_address, on_wifi, &calls);
     g_assert(watch);
     return watch;
 }
@@ -361,6 +439,9 @@ teardown(
     g_clear_pointer(&last_addr, g_free);
     g_clear_pointer(&last_gateway, g_free);
     g_clear_pointer(&last_dns, g_free);
+    g_clear_pointer(&last_ssid, g_free);
+    g_clear_pointer(&last_bssid, g_free);
+    g_clear_pointer(&last_mac, g_free);
 }
 
 /*==========================================================================*
@@ -453,12 +534,15 @@ test_changes(void)
     run_quiet();
     g_assert_cmpint(calls, == ,3);
 
-    /* The signal strength isn't even asked about */
+    /* The signal strength isn't even asked about, nor is the address */
     queries = cm_queries;
     cm_property_changed(cm_conn, wifi->path, "Strength",
         g_variant_new_byte(40));
+    wait_wifi(2);
+    g_assert_cmpuint(last_strength, == ,40);
     run_quiet();
     g_assert_cmpint(cm_queries, == ,queries);
+    g_assert_cmpint(calls, == ,3);
     teardown(watch);
 }
 
@@ -495,6 +579,130 @@ test_disconnect(void)
 
 static
 void
+test_wifi(void)
+{
+    CmWatch* watch = setup();
+    FakeService* other = cm_add("/net/connman/service/wifi_other", "wlan1",
+        "online", "10.0.0.2");
+    FakeService* wifi = cm_add("/net/connman/service/wifi_home", "wlan0",
+        "online", "192.168.1.244");
+
+    /* The access point, then the address */
+    cm_start();
+    wait_calls(1);
+    g_assert_cmpint(wifi_calls, == ,1);
+    g_assert_cmpstr(order->str, == ,"wa");
+    g_assert(last_wifi);
+    g_assert_cmpstr(last_ssid, == ,"Home");
+    g_assert_cmpstr(last_bssid, == ,"34:97:f6:01:b9:fc");
+    g_assert_cmpstr(last_mac, == ,"A2:37:5A:4D:CD:76");
+    g_assert_cmpuint(last_mtu, == ,1500);
+    g_assert_cmpuint(last_strength, == ,70);
+
+    /* The strength of our service, and only of ours, as it changes */
+    cm_property_changed(cm_conn, wifi->path, "Strength",
+        g_variant_new_byte(55));
+    wait_wifi(2);
+    g_assert_cmpuint(last_strength, == ,55);
+    g_assert_cmpstr(last_ssid, == ,"Home");
+    cm_property_changed(cm_conn, wifi->path, "Strength",
+        g_variant_new_byte(55));
+    cm_property_changed(cm_conn, other->path, "Strength",
+        g_variant_new_byte(10));
+    cm_property_changed(cm_conn, wifi->path, "Strength",
+        g_variant_new_string("10"));
+    run_quiet();
+    g_assert_cmpint(wifi_calls, == ,2);
+
+    /* The answer to a query has it too, the same: nothing to say */
+    wifi->strength = 55;
+    cm_services_changed(cm_conn);
+    run_quiet();
+    g_assert_cmpint(wifi_calls, == ,2);
+
+    /* Another access point of the same network, the same address */
+    wifi->bssid = "34:97:f6:01:b9:fd";
+    cm_property_changed(cm_conn, wifi->path, "BSSID",
+        g_variant_new_string(wifi->bssid));
+    wait_wifi(3);
+    g_assert_cmpstr(last_bssid, == ,"34:97:f6:01:b9:fd");
+    run_quiet();
+    g_assert_cmpint(calls, == ,1);
+
+    /* Gone: no access point, then no address */
+    wifi->state = "idle";
+    cm_property_changed(cm_conn, wifi->path, "State",
+        g_variant_new_string(wifi->state));
+    wait_calls(2);
+    g_assert_cmpint(wifi_calls, == ,4);
+    g_assert(!last_wifi);
+    g_assert_cmpstr(order->str, == ,"wawwwa");
+
+    /* The strength of a service that's no longer ours means nothing */
+    cm_property_changed(cm_conn, wifi->path, "Strength",
+        g_variant_new_byte(80));
+    run_quiet();
+    g_assert_cmpint(wifi_calls, == ,4);
+    teardown(watch);
+}
+
+static
+void
+test_wifi_without_address(void)
+{
+    CmWatch* watch = setup();
+    FakeService* wifi = cm_add("/net/connman/service/wifi_hidden", "wlan0",
+        "ready", NULL);
+
+    /* A hidden network on an access point that says little */
+    wifi->ssid = NULL;
+    wifi->bssid = NULL;
+    wifi->mac = NULL;
+    wifi->mtu = 0;
+    cm_start();
+    wait_wifi(1);
+    g_assert(last_wifi);
+    g_assert_cmpstr(last_ssid, == ,"");
+    g_assert_cmpstr(last_bssid, == ,"");
+    g_assert_cmpstr(last_mac, == ,"");
+    g_assert_cmpuint(last_mtu, == ,0);
+    run_quiet();
+    g_assert_cmpint(calls, == ,0);
+
+    /* Then the address comes */
+    wifi->addr = "192.168.1.244";
+    cm_property_changed(cm_conn, wifi->path, "IPv4",
+        g_variant_new_string("whatever"));
+    wait_calls(1);
+    g_assert_cmpint(wifi_calls, == ,1);
+    teardown(watch);
+}
+
+static
+void
+test_no_wifi_func(void)
+{
+    CmWatch* watch;
+
+    /* Only the address, as before */
+    calls = wifi_calls = 0;
+    cm_count = 0;
+    g_string_truncate(order, 0);
+    watch = cm_watch_new("wlan0", on_address, NULL, &calls);
+    cm_add("/net/connman/service/wifi_home", "wlan0", "online",
+        "192.168.1.244");
+    cm_start();
+    wait_calls(1);
+    cm_property_changed(cm_conn, "/net/connman/service/wifi_home",
+        "Strength", g_variant_new_byte(20));
+    cm_stop();
+    wait_calls(2);
+    g_assert_cmpint(wifi_calls, == ,0);
+    teardown(watch);
+}
+
+static
+void
 test_connman_restarts(void)
 {
     CmWatch* watch = setup();
@@ -507,6 +715,8 @@ test_connman_restarts(void)
     cm_stop();
     wait_calls(2);
     g_assert_null(last_addr);
+    g_assert(!last_wifi);
+    g_assert_cmpstr(order->str, == ,"wawa");
 
     cm_start();
     wait_calls(3);
@@ -619,6 +829,7 @@ main(
         G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION, NULL, NULL, NULL);
     g_assert(cm_conn && other_conn);
     cm_held = g_ptr_array_new();
+    order = g_string_new(NULL);
 
     g_test_add_func("/cm_dbus/connman_starts_later",
         test_connman_starts_later);
@@ -627,12 +838,17 @@ main(
     g_test_add_func("/cm_dbus/changes", test_changes);
     g_test_add_func("/cm_dbus/disconnect", test_disconnect);
     g_test_add_func("/cm_dbus/connman_restarts", test_connman_restarts);
+    g_test_add_func("/cm_dbus/wifi", test_wifi);
+    g_test_add_func("/cm_dbus/wifi_without_address",
+        test_wifi_without_address);
+    g_test_add_func("/cm_dbus/no_wifi_func", test_no_wifi_func);
     g_test_add_func("/cm_dbus/others_ignored", test_others_ignored);
     g_test_add_func("/cm_dbus/stale_reply", test_stale_reply);
     g_test_add_func("/cm_dbus/free_while_asking", test_free_while_asking);
     ret = g_test_run();
 
     g_ptr_array_free(cm_held, TRUE);
+    g_string_free(order, TRUE);
 
     g_object_unref(cm_conn);
     g_object_unref(other_conn);
