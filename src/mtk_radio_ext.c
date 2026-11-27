@@ -54,6 +54,7 @@ enum mtk_radio_ext_signal {
     SIGNAL_IMS_REG_STATUS_CHANGED,
     SIGNAL_IMS_REGISTRATION_INFO_CHANGED,
     SIGNAL_CALL_INFO,
+    SIGNAL_ECONF,
     SIGNAL_SMS_STATUS_REPORT,
     SIGNAL_NEW_SMS,
     SIGNAL_LOCATION_REQUEST,
@@ -64,6 +65,7 @@ enum mtk_radio_ext_signal {
 #define SIGNAL_IMS_REG_STATUS_CHANGED_NAME        "mtk-radio-ext-ims-reg-status-changed"
 #define SIGNAL_IMS_REGISTRATION_INFO_CHANGED_NAME "mtk-radio-ext-ims-registration-info-changed"
 #define SIGNAL_CALL_INFO_NAME                     "mtk-radio-ext-call-info"
+#define SIGNAL_ECONF_NAME                         "mtk-radio-ext-econf"
 #define SIGNAL_SMS_STATUS_REPORT_NAME             "mtk-radio-ext-sms-status-report"
 #define SIGNAL_NEW_SMS_NAME                       "mtk-radio-ext-new-sms"
 #define SIGNAL_LOCATION_REQUEST_NAME              "mtk-radio-ext-location-request"
@@ -340,6 +342,26 @@ mtk_radio_ext_emit_call_info(
 {
     g_signal_emit(self, mtk_radio_ext_signals[SIGNAL_CALL_INFO],
         0, call_id, msg_type, call_mode, number);
+}
+
+void
+mtk_radio_ext_emit_econf(
+    MtkRadioExt* self,
+    const char* conf_call_id,
+    const char* op,
+    const char* result,
+    const char* joined_call_id)
+{
+    guint conf_id, call_id;
+    gboolean added;
+
+    DBG("%s: ECONF: conf %s op %s result %s call %s", self->slot,
+        conf_call_id, op, result, joined_call_id);
+    if (mtk_util_parse_econf(conf_call_id, op, result, joined_call_id,
+        &conf_id, &call_id, &added)) {
+        g_signal_emit(self, mtk_radio_ext_signals[SIGNAL_ECONF], 0,
+            conf_id, call_id, added);
+    }
 }
 
 void
@@ -1740,6 +1762,16 @@ mtk_radio_ext_add_ims_registration_info_handler(
 }
 
 gulong
+mtk_radio_ext_add_econf_handler(
+    MtkRadioExt* self,
+    MtkRadioExtEconfFunc handler,
+    void* user_data)
+{
+    return (G_LIKELY(self) && G_LIKELY(handler)) ? g_signal_connect(self,
+        SIGNAL_ECONF_NAME, G_CALLBACK(handler), user_data) : 0;
+}
+
+gulong
 mtk_radio_ext_add_call_info_handler(
     MtkRadioExt* self,
     MtkRadioExtCallInfoFunc handler,
@@ -1833,6 +1865,10 @@ mtk_radio_ext_class_init(
         g_signal_new(SIGNAL_IMS_REGISTRATION_INFO_CHANGED_NAME, G_OBJECT_CLASS_TYPE(klass),
             G_SIGNAL_RUN_FIRST, 0, NULL, NULL, NULL, G_TYPE_NONE,
             2, G_TYPE_INT, G_TYPE_INT);
+    mtk_radio_ext_signals[SIGNAL_ECONF] =
+        g_signal_new(SIGNAL_ECONF_NAME, G_OBJECT_CLASS_TYPE(klass),
+            G_SIGNAL_RUN_FIRST, 0, NULL, NULL, NULL, G_TYPE_NONE,
+            3, G_TYPE_UINT, G_TYPE_UINT, G_TYPE_BOOLEAN);
     mtk_radio_ext_signals[SIGNAL_CALL_INFO] =
         g_signal_new(SIGNAL_CALL_INFO_NAME, G_OBJECT_CLASS_TYPE(klass),
             G_SIGNAL_RUN_FIRST, 0, NULL, NULL, NULL, G_TYPE_NONE,

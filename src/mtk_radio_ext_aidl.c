@@ -845,6 +845,19 @@ mtk_radio_ext_aidl_handle_call_rat_indication(
 }
 
 static gboolean
+mtk_radio_ext_aidl_handle_econf_result(
+    MtkRadioExt* self,
+    const GBinderReader* args)
+{
+    /* confCallId, op, num, result, cause, joinedCallId */
+    char** data = mtk_radio_ext_aidl_read_string_list(self, args, 6);
+
+    mtk_radio_ext_emit_econf(self, data[0], data[1], data[3], data[5]);
+    g_strfreev(data);
+    return TRUE;
+}
+
+static gboolean
 mtk_radio_ext_aidl_handle_ims_registration_info(
     MtkRadioExt* self,
     const GBinderReader* args)
@@ -1002,6 +1015,8 @@ mtk_radio_ext_aidl_handle_ims_indication(
         return mtk_radio_ext_aidl_handle_call_rat_indication(self, args);
     case IMS_RADIO_IND_IMS_REGISTRATION_INFO:
         return mtk_radio_ext_aidl_handle_ims_registration_info(self, args);
+    case IMS_RADIO_IND_ECONF_RESULT_INDICATION:
+        return mtk_radio_ext_aidl_handle_econf_result(self, args);
     case IMS_RADIO_IND_SPEECH_CODEC_INFO_INDICATION:
         return mtk_radio_ext_aidl_handle_speech_codec_info_indication(self, args);
     case IMS_RADIO_IND_IMS_CFG_FEATURE_CHANGED:

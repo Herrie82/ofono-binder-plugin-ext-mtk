@@ -69,6 +69,9 @@ gboolean test_radio_pending(void);
 void test_radio_complete(int error, guint msg_ref);
 
 void test_radio_call_info(guint id, CallInfoMsgType type, const char* number);
+void test_radio_call_info_mode(guint id, CallInfoMsgType type, guint mode,
+    const char* number);
+void test_radio_econf(guint conf_id, guint call_id, gboolean added);
 void test_radio_ims_reg_status(ImsRegStatusReportType status);
 void test_radio_ims_registration_info(int register_state, int capability);
 void test_radio_sms_status_report(const void* pdu, guint len);

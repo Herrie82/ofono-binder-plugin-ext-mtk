@@ -51,6 +51,14 @@ typedef void (*MtkRadioExtImsRegistrationInfoFunc)(
     int capability,
     void* user_data);
 
+/* A call joined (added) or left the conference conf_id */
+typedef void (*MtkRadioExtEconfFunc)(
+    MtkRadioExt* radio,
+    guint conf_id,
+    guint call_id,
+    gboolean added,
+    void* user_data);
+
 typedef void (*MtkRadioExtSmsReportFunc)(
     MtkRadioExt* radio,
     const void* pdu,
@@ -257,6 +265,12 @@ gulong
 mtk_radio_ext_add_ims_registration_info_handler(
     MtkRadioExt* self,
     MtkRadioExtImsRegistrationInfoFunc handler,
+    void* user_data);
+
+gulong
+mtk_radio_ext_add_econf_handler(
+    MtkRadioExt* self,
+    MtkRadioExtEconfFunc handler,
     void* user_data);
 
 gulong

@@ -345,6 +345,33 @@ mtk_util_wfc_preference(
     return WFC_PREFERENCE_NONE;
 }
 
+gboolean
+mtk_util_parse_econf(
+    const char* conf_call_id,
+    const char* op,
+    const char* result,
+    const char* joined_call_id,
+    guint* conf_id,
+    guint* call_id,
+    gboolean* added)
+{
+    guint64 conf, call;
+
+    /* op 0 adds, 1 removes; result 0 is success */
+    if (g_strcmp0(result, "0") || (g_strcmp0(op, "0") && g_strcmp0(op, "1")) ||
+        !conf_call_id || !joined_call_id ||
+        !g_ascii_string_to_unsigned(conf_call_id, 10, 1, G_MAXUINT, &conf,
+            NULL) ||
+        !g_ascii_string_to_unsigned(joined_call_id, 10, 1, G_MAXUINT, &call,
+            NULL)) {
+        return FALSE;
+    }
+    *conf_id = (guint)conf;
+    *call_id = (guint)call;
+    *added = !strcmp(op, "0");
+    return TRUE;
+}
+
 const char*
 mtk_util_ims_bearer(
     int register_state,

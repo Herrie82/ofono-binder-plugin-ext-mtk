@@ -414,6 +414,107 @@ test_aidl_calls(void)
 
 
 static
+const BinderExtCallInfo*
+find_call(
+    BinderExtCall* ext,
+    guint id)
+{
+    const BinderExtCallInfo* const* calls = binder_ext_call_get_calls(ext);
+
+    for (; *calls; calls++) {
+        if ((*calls)->call_id == id) {
+            return *calls;
+        }
+    }
+    return NULL;
+}
+
+/* What the BraX3 sends on a merge: a new host, then it takes both calls */
+static
+void
+test_conference(void)
+{
+    BinderExtCall* ext = setup_with(TRUE);
+    const BinderExtCallInfo* call;
+
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_HELD, "111");
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_ACTIVE, "222");
+    test_radio_call_info_mode(3, CALL_INFO_MSG_TYPE_ALERT, 22, "");
+    g_assert(find_call(ext, 3)->flags & BINDER_EXT_CALL_FLAG_MPTY);
+    g_assert(!(find_call(ext, 1)->flags & BINDER_EXT_CALL_FLAG_MPTY));
+    test_radio_call_info_mode(3, CALL_INFO_MSG_TYPE_CONNECTED, 22, "");
+
+    /* +ECONF takes them in, the RIL drops them, they stay */
+    test_radio_econf(3, 1, TRUE);
+    test_radio_econf(3, 2, TRUE);
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_DISCONNECTED, "111");
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_DISCONNECTED, "222");
+    g_assert_cmpint(disconnects, == ,0);
+    g_assert_cmpuint(count_calls(ext), == ,3);
+    call = find_call(ext, 1);
+    g_assert_cmpint(call->state, == ,BINDER_EXT_CALL_STATE_ACTIVE);
+    g_assert_cmpstr(call->number, == ,"111");
+
+    /* The parties follow the host */
+    test_radio_call_info_mode(3, CALL_INFO_MSG_TYPE_HELD, 22, "");
+    g_assert_cmpint(find_call(ext, 2)->state, == ,
+        BINDER_EXT_CALL_STATE_HOLDING);
+
+    /* Hanging up a party ends the conference */
+    g_assert(binder_ext_call_hangup(ext, 1, BINDER_EXT_CALL_HANGUP_TERMINATE,
+        BINDER_EXT_CALL_HANGUP_NO_FLAGS, on_complete, on_destroy, NULL));
+    g_assert_cmpint(test_request.last_int, == ,3);
+    test_request_complete(RADIO_TX_STATUS_OK, RADIO_ERROR_NONE);
+
+    /* One leaves */
+    test_radio_econf(3, 2, FALSE);
+    g_assert_cmpint(disconnects, == ,1);
+    g_assert(!find_call(ext, 2));
+
+    /* The RIL hands a party's id to a new call */
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_SETUP, "444");
+    g_assert_cmpint(disconnects, == ,2);
+    g_assert_cmpstr(find_call(ext, 1)->number, == ,"444");
+
+    /* The host goes, the new call isn't a party */
+    test_radio_call_info_mode(3, CALL_INFO_MSG_TYPE_DISCONNECTED, 22, "");
+    g_assert_cmpint(disconnects, == ,3);
+    g_assert_cmpuint(count_calls(ext), == ,1);
+    g_assert(binder_ext_call_hangup(ext, 1, BINDER_EXT_CALL_HANGUP_TERMINATE,
+        BINDER_EXT_CALL_HANGUP_NO_FLAGS, on_complete, on_destroy, NULL));
+    g_assert_cmpint(test_request.last_int, == ,1);
+    test_request_complete(RADIO_TX_STATUS_OK, RADIO_ERROR_NONE);
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_DISCONNECTED, "444");
+    g_assert_cmpint(disconnects, == ,4);
+    g_assert_cmpuint(count_calls(ext), == ,0);
+    teardown(ext);
+}
+
+/* No per-call hangup over HIDL, a party takes the whole conference down */
+static
+void
+test_hidl_conference(void)
+{
+    BinderExtCall* ext = setup();
+
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_ACTIVE, "111");
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_HELD, "222");
+    test_radio_call_info_mode(3, CALL_INFO_MSG_TYPE_CONNECTED, 23, "");
+    test_radio_econf(3, 1, TRUE);
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_DISCONNECTED, "111");
+    binder_ext_call_hangup(ext, 1, BINDER_EXT_CALL_HANGUP_TERMINATE,
+        BINDER_EXT_CALL_HANGUP_NO_FLAGS, NULL, NULL, NULL);
+    g_assert_cmpint(test_radio.hangup_all, == ,0);
+
+    test_radio_econf(3, 2, TRUE);
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_DISCONNECTED, "222");
+    binder_ext_call_hangup(ext, 1, BINDER_EXT_CALL_HANGUP_TERMINATE,
+        BINDER_EXT_CALL_HANGUP_NO_FLAGS, NULL, NULL, NULL);
+    g_assert_cmpint(test_radio.hangup_all, == ,1);
+    teardown(ext);
+}
+
+static
 void
 test_hidl_fallbacks(void)
 {
@@ -469,5 +570,7 @@ main(
     g_test_add_func("/ims_call/aidl_emergency", test_aidl_emergency);
     g_test_add_func("/ims_call/aidl_calls", test_aidl_calls);
     g_test_add_func("/ims_call/hidl_fallbacks", test_hidl_fallbacks);
+    g_test_add_func("/ims_call/conference", test_conference);
+    g_test_add_func("/ims_call/hidl_conference", test_hidl_conference);
     return g_test_run();
 }

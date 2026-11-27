@@ -137,6 +137,21 @@ mtk_util_eireg_wifi(
     gsize count)
     G_GNUC_INTERNAL;
 
+/*
+ * A successful +ECONF (econfResultIndication) that added a call to the
+ * conference, or removed one from it. FALSE for anything else.
+ */
+gboolean
+mtk_util_parse_econf(
+    const char* conf_call_id,
+    const char* op,
+    const char* result,
+    const char* joined_call_id,
+    guint* conf_id,
+    guint* call_id,
+    gboolean* added)
+    G_GNUC_INTERNAL;
+
 #endif /* MTK_UTIL_H */
 
 /*

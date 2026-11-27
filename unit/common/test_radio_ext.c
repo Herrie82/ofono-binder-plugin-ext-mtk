@@ -28,6 +28,7 @@ static struct test_radio_pending {
 static struct test_radio_handler {
     gulong id;
     MtkRadioExtCallInfoFunc call_info;
+    MtkRadioExtEconfFunc econf;
     MtkRadioExtImsRegStatusFunc reg_status;
     MtkRadioExtImsRegistrationInfoFunc reg_info;
     MtkRadioExtSmsReportFunc sms_report;
@@ -85,16 +86,42 @@ test_radio_complete(
 }
 
 void
-test_radio_call_info(
+test_radio_call_info_mode(
     guint id,
     CallInfoMsgType type,
+    guint mode,
     const char* number)
 {
     guint i;
 
     for (i = 0; i < MAX_HANDLERS; i++) {
         if (handlers[i].call_info) {
-            handlers[i].call_info(RADIO, id, type, 0, number,
+            handlers[i].call_info(RADIO, id, type, mode, number,
+                handlers[i].user_data);
+        }
+    }
+}
+
+void
+test_radio_call_info(
+    guint id,
+    CallInfoMsgType type,
+    const char* number)
+{
+    test_radio_call_info_mode(id, type, 0, number);
+}
+
+void
+test_radio_econf(
+    guint conf_id,
+    guint call_id,
+    gboolean added)
+{
+    guint i;
+
+    for (i = 0; i < MAX_HANDLERS; i++) {
+        if (handlers[i].econf) {
+            handlers[i].econf(RADIO, conf_id, call_id, added,
                 handlers[i].user_data);
         }
     }
@@ -287,6 +314,18 @@ mtk_radio_ext_add_call_info_handler(
     struct test_radio_handler* h = test_radio_new_handler(user_data);
 
     h->call_info = handler;
+    return h->id;
+}
+
+gulong
+mtk_radio_ext_add_econf_handler(
+    MtkRadioExt* self,
+    MtkRadioExtEconfFunc handler,
+    void* user_data)
+{
+    struct test_radio_handler* h = test_radio_new_handler(user_data);
+
+    h->econf = handler;
     return h->id;
 }
 

@@ -410,6 +410,28 @@ test_ims_bearer(void)
     g_assert(!mtk_util_eireg_wifi(dereg, G_N_ELEMENTS(dereg)));
 }
 
+static
+void
+test_econf(void)
+{
+    guint conf = 0, call = 0;
+    gboolean added = FALSE;
+
+    g_assert(mtk_util_parse_econf("3", "0", "0", "1", &conf, &call, &added));
+    g_assert_cmpuint(conf, == ,3);
+    g_assert_cmpuint(call, == ,1);
+    g_assert(added);
+    g_assert(mtk_util_parse_econf("3", "1", "0", "2", &conf, &call, &added));
+    g_assert_cmpuint(call, == ,2);
+    g_assert(!added);
+    g_assert(!mtk_util_parse_econf("3", "0", "1", "1", &conf, &call, &added));
+    g_assert(!mtk_util_parse_econf("3", "2", "0", "1", &conf, &call, &added));
+    g_assert(!mtk_util_parse_econf("3", "0", "0", "", &conf, &call, &added));
+    g_assert(!mtk_util_parse_econf("3", "0", "0", "0", &conf, &call, &added));
+    g_assert(!mtk_util_parse_econf(NULL, "0", "0", "1", &conf, &call, &added));
+    g_assert(!mtk_util_parse_econf("3", NULL, "0", "1", &conf, &call, &added));
+}
+
 int
 main(
     int argc,
@@ -431,5 +453,6 @@ main(
     g_test_add_func("/util/country", test_country);
     g_test_add_func("/util/wfc_preference", test_wfc_preference);
     g_test_add_func("/util/ims_bearer", test_ims_bearer);
+    g_test_add_func("/util/econf", test_econf);
     return g_test_run();
 }
