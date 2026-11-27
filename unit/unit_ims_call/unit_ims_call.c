@@ -344,6 +344,24 @@ test_aidl_dial(void)
 
 static
 void
+test_aidl_emergency(void)
+{
+    BinderExtCall* ext = setup_with(TRUE);
+
+    /* Handed back to the plugin, nothing is sent */
+    g_assert_cmpuint(binder_ext_call_dial(ext, "112",
+        BINDER_EXT_TOA_UNKNOWN, BINDER_EXT_CALL_CLIR_DEFAULT,
+        BINDER_EXT_CALL_DIAL_FLAGS_NONE, on_complete, on_destroy, NULL),
+        == ,0);
+    g_assert(!test_request.submitted);
+    g_assert_cmpint(test_request.live, == ,0);
+    g_assert_cmpint(destroyed, == ,0);
+    teardown(ext);
+}
+
+
+static
+void
 test_aidl_calls(void)
 {
     BinderExtCall* ext = setup_with(TRUE);
@@ -413,6 +431,13 @@ test_hidl_fallbacks(void)
         NULL));
     g_assert(!test_request.submitted);
     g_assert_cmpint(destroyed, == ,0);
+
+    /* The emergency check is for AIDL only, HIDL dials as before */
+    g_assert(binder_ext_call_dial(ext, "112", BINDER_EXT_TOA_UNKNOWN,
+        BINDER_EXT_CALL_CLIR_DEFAULT, BINDER_EXT_CALL_DIAL_FLAGS_NONE,
+        on_complete, on_destroy, NULL));
+    g_assert_cmpuint(test_request.code, == ,RADIO_REQ_DIAL);
+    test_request_complete(RADIO_TX_STATUS_OK, RADIO_ERROR_NONE);
     teardown(ext);
 }
 
@@ -441,6 +466,7 @@ main(
     g_test_add_func("/ims_call/hangup", test_hangup);
     g_test_add_func("/ims_call/no_radio", test_no_radio);
     g_test_add_func("/ims_call/aidl_dial", test_aidl_dial);
+    g_test_add_func("/ims_call/aidl_emergency", test_aidl_emergency);
     g_test_add_func("/ims_call/aidl_calls", test_aidl_calls);
     g_test_add_func("/ims_call/hidl_fallbacks", test_hidl_fallbacks);
     return g_test_run();

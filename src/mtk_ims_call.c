@@ -19,6 +19,7 @@
 #include "mtk_ims_call.h"
 #include "mtk_radio_ext.h"
 #include "mtk_radio_ext_types.h"
+#include "mtk_util.h"
 #include "binder_util.h"
 
 #include <binder_ext_call_impl.h>
@@ -394,6 +395,15 @@ mtk_ims_call_dial(
     if (!self->ims_aosp_client) {
         /* Zero tells the caller it failed, and the caller cleans up */
         DBG("No AOSP IRadio imsSlot client available, can't place dial request");
+        return 0;
+    }
+
+    /*
+     * No emergencyDial here: zero hands it back to the plugin, which
+     * dials it without the extension.
+     */
+    if (self->aidl && mtk_util_is_emergency_number(number)) {
+        DBG("%s is an emergency number, not dialing it over IMS", number);
         return 0;
     }
 
