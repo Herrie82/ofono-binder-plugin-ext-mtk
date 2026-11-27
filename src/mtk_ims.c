@@ -60,6 +60,8 @@
 
 #include <hybris/properties/properties.h>
 
+#include <net/if.h>
+
 /* Where oFono's own provisioning finds it */
 #ifndef MTK_MBPI_DATABASE
 #  define MTK_MBPI_DATABASE \
@@ -416,6 +418,32 @@ mtk_ims_get_state(
     return self->ims_state;
 }
 
+/*
+ * The Wi-Fi interface. MediaTek's Android sets wifi.interface, but not
+ * every vendor does: on the Q25 it is empty. Then take wlan0, if there
+ * is one, as every MediaTek phone we know of calls it.
+ */
+#define MTK_IMS_DEFAULT_WIFI_INTERFACE "wlan0"
+
+static
+gboolean
+mtk_ims_get_wifi_interface(
+    MtkIms* self)
+{
+    property_get("wifi.interface", self->ifname, "");
+    if (self->ifname[0]) {
+        return TRUE;
+    } else if (if_nametoindex(MTK_IMS_DEFAULT_WIFI_INTERFACE)) {
+        DBG("%s: no wifi.interface, using " MTK_IMS_DEFAULT_WIFI_INTERFACE,
+            self->slot);
+        g_strlcpy(self->ifname, MTK_IMS_DEFAULT_WIFI_INTERFACE,
+            sizeof(self->ifname));
+        return TRUE;
+    } else {
+        return FALSE;
+    }
+}
+
 static
 guint
 mtk_ims_set_registration(
@@ -431,8 +459,7 @@ mtk_ims_set_registration(
 
     DBG("%s, IMS registration: %d", self->slot, enabled);
 
-    property_get("wifi.interface", self->ifname, ""); // seems to exist on mediateks, should be enough?
-    have_wifi_interface = strcmp(self->ifname, "") != 0;
+    have_wifi_interface = mtk_ims_get_wifi_interface(self);
 
     mtk_radio_ext_set_ims_cfg_feature_value(self->radio_ext,
         FEATURE_TYPE_VOICE_OVER_LTE, NETWORK_TYPE_LTE, enabled,

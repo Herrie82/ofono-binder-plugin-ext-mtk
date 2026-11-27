@@ -144,6 +144,7 @@ setup_with(
     test_nm_found = TRUE;
     test_cm_created = test_cm_live = 0;
     test_wifi_interface = wifi;
+    test_net_interfaces = "";
     test_net_mcc = test_sim_mcc = NULL;
     test_no_netreg = FALSE;
     return mtk_ims_new(slot, test_radio_new(), wfc_preference);
@@ -303,6 +304,41 @@ test_connman(void)
     g_assert_cmpint(test_cm_live, == ,1);
     teardown(ext);
     g_assert_cmpint(test_cm_live, == ,0);
+}
+
+static
+void
+test_default_interface(void)
+{
+    BinderExtIms* ext = setup("");
+
+    /* No wifi.interface, but a wlan0: that one */
+    test_net_interfaces = "lo ccmni1 wlan0";
+    g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
+    test_radio_complete(RADIO_ERROR_NONE, 0);
+    g_assert(test_radio.last_vowifi);
+    g_assert_cmpint(test_radio.cfg_feature, == ,2);
+    g_assert_cmpint(test_radio.wifi_enabled, == ,1);
+    g_assert_cmpstr(test_radio.last_wifi_ifname, == ,"wlan0");
+    g_assert_cmpint(test_nm_initialized, == ,1);
+    teardown(ext);
+
+    /* Neither: no Wi-Fi calling */
+    ext = setup("");
+    test_net_interfaces = "lo wlan01 ccmni1";
+    g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
+    test_radio_complete(RADIO_ERROR_NONE, 0);
+    g_assert(!test_radio.last_vowifi);
+    g_assert_cmpint(test_radio.wifi_enabled, == ,0);
+    teardown(ext);
+
+    /* The property wins over wlan0 */
+    ext = setup("wlan1");
+    test_net_interfaces = "wlan0 wlan1";
+    g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
+    test_radio_complete(RADIO_ERROR_NONE, 0);
+    g_assert_cmpstr(test_radio.last_wifi_ifname, == ,"wlan1");
+    teardown(ext);
 }
 
 static
@@ -589,6 +625,7 @@ main(
     g_test_add_func("/ims/cancel", test_cancel);
     g_test_add_func("/ims/network_manager", test_network_manager);
     g_test_add_func("/ims/connman", test_connman);
+    g_test_add_func("/ims/default_interface", test_default_interface);
     g_test_add_func("/ims/long_interface", test_long_interface);
     g_test_add_func("/ims/state", test_state);
     g_test_add_func("/ims/wfc_preference", test_wfc_preference);

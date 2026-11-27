@@ -31,6 +31,7 @@
 
 TestRequestState test_request;
 const char* test_wifi_interface = "";
+const char* test_net_interfaces = "";
 int test_nm_initialized;
 int test_nm_freed;
 gboolean test_nm_found = TRUE;
@@ -68,6 +69,28 @@ property_get(
     memcpy(value, test_wifi_interface, len);
     value[len] = 0;
     return (int)len;
+}
+
+/* Only the interfaces the test says there are, whatever the host has */
+unsigned int
+if_nametoindex(
+    const char* name)
+{
+    const size_t len = strlen(name);
+    const char* p = test_net_interfaces;
+    unsigned int index = 1;
+
+    while (*p) {
+        const char* space = strchr(p, ' ');
+        const char* end = space ? space : p + strlen(p);
+
+        if ((size_t)(end - p) == len && !strncmp(p, name, len)) {
+            return index;
+        }
+        index++;
+        p = *end ? end + 1 : end;
+    }
+    return 0;
 }
 
 gboolean

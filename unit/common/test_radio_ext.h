@@ -29,6 +29,7 @@ typedef struct test_radio_state {
     int hangup_all;
     int wifi_enabled;
     gboolean last_wifi_on;
+    char last_wifi_ifname[16];
     int wifi_ip;
     int wifi_associated;
     gboolean last_associated;
@@ -95,6 +96,7 @@ void test_request_complete(int tx_status, int error);
 
 /* Fake properties, NetworkManager and ConnMan */
 extern const char* test_wifi_interface;
+extern const char* test_net_interfaces; /* Space separated */
 extern int test_nm_initialized;
 extern int test_nm_freed;
 extern gboolean test_nm_found;

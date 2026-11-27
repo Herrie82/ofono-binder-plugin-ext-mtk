@@ -393,6 +393,8 @@ mtk_radio_ext_set_wifi_enabled(
 {
     test_radio.wifi_enabled++;
     test_radio.last_wifi_on = wifi_on;
+    g_strlcpy(test_radio.last_wifi_ifname, ifname,
+        sizeof(test_radio.last_wifi_ifname));
 }
 
 void
