@@ -582,6 +582,9 @@ binder_radio_error_string(
     RADIO_ERROR_STR_(OEM_ERROR_23);
     RADIO_ERROR_STR_(OEM_ERROR_24);
     RADIO_ERROR_STR_(OEM_ERROR_25);
+    default:
+        /* Errors from 67 on aren't named in older libgbinder-radio headers */
+        break;
     }
 
     return binder_pool_string(g_strdup_printf("%d", error));
