@@ -157,6 +157,31 @@ test_dns(void)
 
 static
 void
+test_quote_dns(void)
+{
+    static const struct {
+        const char* in;
+        const char* out;
+    } tests[] = {
+        { "192.168.1.1", "\"192.168.1.1\"" },
+        { "192.168.1.1,9.9.9.9", "\"192.168.1.1\",\"9.9.9.9\"" },
+        { " 8.8.8.8 ,, 1.1.1.1,", "\"8.8.8.8\",\"1.1.1.1\"" },
+        { "", "\"\"" },
+        { ",", "\"\"" },
+        { NULL, "\"\"" }
+    };
+    guint i;
+
+    for (i = 0; i < G_N_ELEMENTS(tests); i++) {
+        char* quoted = mtk_util_quote_dns_servers(tests[i].in);
+
+        g_assert_cmpstr(quoted, == ,tests[i].out);
+        g_free(quoted);
+    }
+}
+
+static
+void
 test_dns_connman(void)
 {
     /* ConnMan's strings, IPv6 and all; the modem takes IPv4 */
@@ -368,6 +393,7 @@ main(
     g_test_add_func("/util/at_text", test_at_text);
     g_test_add_func("/util/dns", test_dns);
     g_test_add_func("/util/dns_connman", test_dns_connman);
+    g_test_add_func("/util/quote_dns", test_quote_dns);
     g_test_add_func("/util/prefix_len", test_prefix_len);
     g_test_add_func("/util/status_report_ref", test_status_report_ref);
     g_test_add_func("/util/emergency_number", test_emergency_number);

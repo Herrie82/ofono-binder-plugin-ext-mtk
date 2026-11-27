@@ -178,6 +178,29 @@ mtk_util_dns_servers(
     return g_string_free(dns, FALSE);
 }
 
+char*
+mtk_util_quote_dns_servers(
+    const char* servers)
+{
+    GString* quoted = g_string_new(NULL);
+    char** list = g_strsplit(servers ? servers : "", ",", -1);
+    char** ptr;
+
+    for (ptr = list; *ptr; ptr++) {
+        const char* server = g_strstrip(*ptr);
+
+        if (*server) {
+            g_string_append_printf(quoted, "%s\"%s\"", quoted->len ?
+                "," : "", server);
+        }
+    }
+    g_strfreev(list);
+    if (!quoted->len) {
+        g_string_append(quoted, "\"\"");
+    }
+    return g_string_free(quoted, FALSE);
+}
+
 guint32
 mtk_util_ipv4_prefix_len(
     const char* netmask)

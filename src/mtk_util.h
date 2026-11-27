@@ -83,6 +83,16 @@ mtk_util_dns_servers(
     G_GNUC_INTERNAL;
 
 /*
+ * Comma separated list for setWifiIpAddress, each address in double
+ * quotes (the RIL strips the first and last character), "\"\"" for
+ * none. Free with g_free.
+ */
+char*
+mtk_util_quote_dns_servers(
+    const char* servers)
+    G_GNUC_INTERNAL;
+
+/*
  * ISO 3166 alpha-2 country (upper case) of a mobile country code, from
  * mobile-broadband-provider-info. NULL if unknown. Free with g_free.
  */
