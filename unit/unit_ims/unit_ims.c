@@ -376,17 +376,63 @@ test_wfc_preference(void)
     teardown(ext);
 }
 
+/* Registered, with the access point coming from ConnMan */
 static
 BinderExtIms*
-setup_connman(void)
+setup_connman_with(
+    guint wfc_preference)
 {
-    BinderExtIms* ext = setup("wlan0");
+    BinderExtIms* ext = setup_with("imsSlot1", "wlan0", wfc_preference);
 
     test_nm_found = FALSE;
     g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
     test_radio_complete(RADIO_ERROR_NONE, 0);
     g_assert_cmpint(test_cm_live, == ,1);
     return ext;
+}
+
+static
+BinderExtIms*
+setup_connman(void)
+{
+    return setup_connman_with(WFC_PREFERENCE_NONE);
+}
+
+static
+void
+test_wfc_preference_association(void)
+{
+    static const gint32 levels[] = { -75 };
+    BinderExtIms* ext = setup_connman_with(WFC_PREFERENCE_WIFI_PREFERRED);
+
+    /* Once on registration, again for each access point */
+    g_assert_cmpint(test_radio.wfc_profiles, == ,1);
+    test_cm_wifi("Home", "34:97:f6:01:b9:fc", 70);
+    g_assert_cmpint(test_radio.wfc_profiles, == ,2);
+    g_assert_cmpuint(test_radio.last_wfc, == ,WFC_PREFERENCE_WIFI_PREFERRED);
+
+    /* Not for the strength alone, even past a level the modem asked for */
+    test_cm_wifi("Home", "34:97:f6:01:b9:fc", 20);
+    g_assert_cmpint(test_radio.wfc_profiles, == ,2);
+    test_radio_rssi_thresholds(TRUE, levels, G_N_ELEMENTS(levels));
+    test_cm_wifi("Home", "34:97:f6:01:b9:fc", 70);
+    g_assert_cmpint(test_radio.signal_levels, == ,3);
+    g_assert_cmpint(test_radio.wfc_profiles, == ,2);
+
+    /* Nor for Wi-Fi going away */
+    test_cm_wifi(NULL, NULL, 0);
+    g_assert_cmpint(test_radio.wfc_profiles, == ,2);
+
+    /* Back */
+    test_cm_wifi("Home", "34:97:f6:01:b9:fd", 70);
+    g_assert_cmpint(test_radio.wfc_profiles, == ,3);
+    teardown(ext);
+
+    /* Left to the modem: never */
+    ext = setup_connman();
+    test_cm_wifi("Home", "34:97:f6:01:b9:fc", 70);
+    g_assert_cmpint(test_radio.wfc_profiles, == ,0);
+    teardown(ext);
 }
 
 static
@@ -548,6 +594,8 @@ main(
     g_test_add_func("/ims/state", test_state);
     g_test_add_func("/ims/wfc_preference", test_wfc_preference);
     g_test_add_func("/ims/wifi_association", test_wifi_association);
+    g_test_add_func("/ims/wfc_preference_association",
+        test_wfc_preference_association);
     g_test_add_func("/ims/signal_level", test_signal_level);
     g_test_add_func("/ims/location", test_location);
     return g_test_run();

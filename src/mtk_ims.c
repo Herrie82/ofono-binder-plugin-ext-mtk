@@ -324,6 +324,11 @@ mtk_ims_wifi_changed(
         mtk_radio_ext_set_wifi_associated(self->radio_ext, self->ifname, TRUE,
             wifi->ssid, wifi->bssid, wifi->mtu, wifi->mac);
         mtk_ims_send_signal_level(self);
+        /* Setting the preference again moves IMS from LTE to Wi-Fi */
+        if (self->wfc_preference != WFC_PREFERENCE_NONE) {
+            mtk_radio_ext_set_wfc_profile(self->radio_ext,
+                self->wfc_preference);
+        }
     } else if (self->rssi_monitor &&
         mtk_ims_rssi_band(self, self->rssi) != self->rssi_band) {
         mtk_ims_send_signal_level(self);
