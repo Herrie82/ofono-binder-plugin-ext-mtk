@@ -32,6 +32,8 @@ typedef struct test_radio_state {
     int cfg_feature;
     int set_enabled;
     int cancelled;
+    int report_acks;
+    gboolean report_ack_ok;
     gboolean fail_submit;
     guint last_id;
     const char* last_smsc;
@@ -48,6 +50,7 @@ void test_radio_complete(int error, guint msg_ref);
 
 void test_radio_call_info(guint id, CallInfoMsgType type, const char* number);
 void test_radio_ims_reg_status(ImsRegStatusReportType status);
+void test_radio_sms_status_report(const void* pdu, guint len);
 
 /* Fake RadioRequest */
 typedef struct test_request_state {
