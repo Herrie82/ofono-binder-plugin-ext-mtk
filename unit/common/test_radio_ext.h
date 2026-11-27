@@ -30,6 +30,20 @@ typedef struct test_radio_state {
     int wifi_enabled;
     gboolean last_wifi_on;
     int wifi_ip;
+    int wifi_associated;
+    gboolean last_associated;
+    char last_ssid[32];
+    char last_bssid[32];
+    guint last_mtu;
+    char last_mac[32];
+    int signal_levels;
+    gint32 last_rssi;
+    int wfc_profiles;
+    guint last_wfc;
+    int locations;
+    char last_account[8];
+    char last_flag[8];
+    char last_country[8];
     int cfg_feature;
     int set_enabled;
     gboolean last_enabled;
@@ -57,6 +71,9 @@ void test_radio_call_info(guint id, CallInfoMsgType type, const char* number);
 void test_radio_ims_reg_status(ImsRegStatusReportType status);
 void test_radio_sms_status_report(const void* pdu, guint len);
 void test_radio_new_sms(const void* pdu, guint len);
+void test_radio_location_request(const char* account, const char* flag);
+void test_radio_rssi_thresholds(gboolean enabled, const gint32* thresholds,
+    guint count);
 
 /* Fake RadioRequest */
 typedef struct test_request_state {
@@ -86,5 +103,7 @@ extern int test_cm_live;
 
 /* Calls the live ConnMan watch's function, as an address change would */
 void test_cm_address(const char* addr);
+/* NULL ssid: connected to no access point */
+void test_cm_wifi(const char* ssid, const char* bssid, guint strength);
 
 #endif /* TEST_RADIO_EXT_H */

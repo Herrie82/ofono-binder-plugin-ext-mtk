@@ -38,6 +38,7 @@ int test_cm_created;
 int test_cm_live;
 
 static CmWatchFunc test_cm_func;
+static CmWifiFunc test_cm_wifi_func;
 static void* test_cm_data;
 
 void
@@ -94,11 +95,13 @@ CmWatch*
 cm_watch_new(
     const char* ifname,
     CmWatchFunc func,
+    CmWifiFunc wifi_func,
     void* user_data)
 {
     test_cm_created++;
     test_cm_live++;
     test_cm_func = func;
+    test_cm_wifi_func = wifi_func;
     test_cm_data = user_data;
     return (CmWatch*)g_strdup(ifname);
 }
@@ -110,6 +113,7 @@ cm_watch_free(
     if (watch) {
         test_cm_live--;
         test_cm_func = NULL;
+        test_cm_wifi_func = NULL;
         g_free(watch);
     }
 }
@@ -120,6 +124,27 @@ test_cm_address(
 {
     g_assert(test_cm_func);
     test_cm_func(addr, 24, "192.168.1.1", 1, "192.168.1.1", test_cm_data);
+}
+
+void
+test_cm_wifi(
+    const char* ssid,
+    const char* bssid,
+    guint strength)
+{
+    g_assert(test_cm_wifi_func);
+    if (ssid) {
+        CmWifi wifi;
+
+        wifi.ssid = ssid;
+        wifi.bssid = bssid;
+        wifi.mtu = 1500;
+        wifi.mac = "a2:37:5a:4d:cd:76";
+        wifi.strength = strength;
+        test_cm_wifi_func(&wifi, test_cm_data);
+    } else {
+        test_cm_wifi_func(NULL, test_cm_data);
+    }
 }
 
 /*==========================================================================*

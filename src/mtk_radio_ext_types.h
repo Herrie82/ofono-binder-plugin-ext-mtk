@@ -27,6 +27,8 @@
 #define MTK_RADIO_MTK_INDICATION        MTK_RADIO_IFACE("IMtkRadioExIndication")
 #define MTK_RADIO_ATCI_RESPONSE         MTK_RADIO_IFACE("IAtciResponse")
 #define MTK_RADIO_ATCI_INDICATION       MTK_RADIO_IFACE("IAtciIndication")
+#define MTK_RADIO_MWI_RESPONSE          MTK_RADIO_IFACE("IMwiRadioResponse")
+#define MTK_RADIO_MWI_INDICATION        MTK_RADIO_IFACE("IMwiRadioIndication")
 
 /* c(req, resp, callName, CALL_NAME) */
 #define MTK_RADIO_EXT_IMS_CALL_3_0(c) \
@@ -387,6 +389,49 @@ typedef enum wifi_enable_cause {
     WIFI_ENABLE_CAUSE_SEND_APM = 0x10,
 } WIFI_ENABLE_CAUSE;
 
+/*
+ * setWfcProfile, the Wi-Fi calling preference (AT+EWFCP). The modem
+ * answers 1 with +EIWLPL "ims",5,5,5,"wifi > cellular". NONE is ours:
+ * the modem keeps its own.
+ */
+typedef enum wfc_preference {
+    WFC_PREFERENCE_NONE = 0,
+    WFC_PREFERENCE_WIFI_PREFERRED = 1,
+    WFC_PREFERENCE_CELLULAR_PREFERRED = 2,
+    WFC_PREFERENCE_WIFI_ONLY = 3
+} WFC_PREFERENCE;
+
+/*
+ * IMwiRadioIndication, MediaTek's Wi-Fi calling client (MwiService), over
+ * HIDL. The codes are those of the vendor's HIDL stubs, and checked on the
+ * Q25 (MT6789): the modem asks for the location with code 6.
+ * c(code, name, NAME, strings): strings is 1 for a vec<string>, 0 for a
+ * vec<int32>.
+ */
+#define MTK_RADIO_MWI_INDICATION_3_0(c) \
+    c(1, onWifiMonitoringThreshouldChanged, \
+        ON_WIFI_MONITORING_THRESHOULD_CHANGED, 0) \
+    c(2, onWifiPdnActivate, ON_WIFI_PDN_ACTIVATE, 0) \
+    c(3, onWfcPdnError, ON_WFC_PDN_ERROR, 0) \
+    c(4, onPdnHandover, ON_PDN_HANDOVER, 0) \
+    c(5, onWifiRoveout, ON_WIFI_ROVEOUT, 1) \
+    c(6, onLocationRequest, ON_LOCATION_REQUEST, 1) \
+    c(7, onWfcPdnStateChanged, ON_WFC_PDN_STATE_CHANGED, 0) \
+    c(8, onNattKeepAliveChanged, ON_NATT_KEEP_ALIVE_CHANGED, 1) \
+    c(9, onWifiPingRequest, ON_WIFI_PING_REQUEST, 0) \
+    c(10, onWifiPdnOOS, ON_WIFI_PDN_OOS, 1) \
+    c(11, onWifiLock, ON_WIFI_LOCK, 1)
+
+typedef enum mtk_radio_mwi_ind {
+#define MTK_RADIO_MWI_IND_(code, name, NAME, strings) \
+    MTK_RADIO_MWI_IND_##NAME = code,
+    MTK_RADIO_MWI_INDICATION_3_0(MTK_RADIO_MWI_IND_)
+#undef MTK_RADIO_MWI_IND_
+} MTK_RADIO_MWI_IND;
+
+/* setLocationInfo takes 16 strings, onLocationRequest starts with two */
+#define MTK_LOCATION_INFO_COUNT (16)
+
 /* TelephonyManager.NETWORK_TYPES */
 /* note: the numeric values are different from RADIO_TECH enum */
 typedef enum network_type {
@@ -486,6 +531,8 @@ typedef struct atci_response_info {
 #define MTK_AIDL_MODEM           MTK_AIDL_IFACE("modem.IMtkRadioExModem")
 #define MTK_AIDL_ATCI_RESPONSE   MTK_AIDL_IFACE("atci.IAtciResponse")
 #define MTK_AIDL_ATCI_INDICATION MTK_AIDL_IFACE("atci.IAtciIndication")
+#define MTK_AIDL_MWI_RESPONSE    MTK_AIDL_IFACE("mwi.IMwiRadioResponse")
+#define MTK_AIDL_MWI_INDICATION  MTK_AIDL_IFACE("mwi.IMwiRadioIndication")
 
 #define MTK_AIDL_CLIENT_ID (1)
 
@@ -496,10 +543,15 @@ enum mtk_aidl_ims_req {
     MTK_AIDL_IMS_REQ_SET_IMS_REGISTRATION_REPORT = 12,
     MTK_AIDL_IMS_REQ_SET_IMS_CFG_FEATURE_VALUE = 39,
     MTK_AIDL_IMS_REQ_SET_IMS_CFG = 41,
+    MTK_AIDL_IMS_REQ_SET_WFC_PROFILE = 43,
+    MTK_AIDL_IMS_REQ_SET_LOCATION_INFO = 49,
+    MTK_AIDL_IMS_REQ_SET_WIFI_ASSOCIATED = 52,
     MTK_AIDL_IMS_REQ_SET_WIFI_ENABLED = 53,
     MTK_AIDL_IMS_REQ_SET_WIFI_IP_ADDRESS = 54,
+    MTK_AIDL_IMS_REQ_SET_WIFI_SIGNAL_LEVEL = 56,
     MTK_AIDL_IMS_REQ_RESPONSE_ACKNOWLEDGEMENT_MTK = 57,
-    MTK_AIDL_IMS_REQ_SET_RESPONSE_FUNCTIONS_MTK = 58
+    MTK_AIDL_IMS_REQ_SET_RESPONSE_FUNCTIONS_MTK = 58,
+    MTK_AIDL_IMS_REQ_SET_RESPONSE_FUNCTIONS_MWI = 59
 };
 
 /* IMtkRadioExImsResponse */
@@ -529,6 +581,32 @@ enum mtk_aidl_ims_ind {
     MTK_AIDL_IMS_IND_IMS_CFG_FEATURE_CHANGED = 44,
     MTK_AIDL_IMS_IND_IMS_CFG_CONFIG_LOADED = 45
 };
+
+/*
+ * IMwiRadioIndication over AIDL, in another order than over HIDL. Checked
+ * on the BraX3 (MT6835): the modem asks for the location with code 1.
+ * Same columns as MTK_RADIO_MWI_INDICATION_3_0, a String[] or an int[].
+ */
+#define MTK_AIDL_MWI_INDICATION_1(c) \
+    c(1, onLocationRequest, ON_LOCATION_REQUEST, 1) \
+    c(2, onNattKeepAliveChanged, ON_NATT_KEEP_ALIVE_CHANGED, 1) \
+    c(3, onPdnHandover, ON_PDN_HANDOVER, 0) \
+    c(4, onWfcPdnError, ON_WFC_PDN_ERROR, 0) \
+    c(5, onWfcPdnStateChanged, ON_WFC_PDN_STATE_CHANGED, 0) \
+    c(6, onWifiLock, ON_WIFI_LOCK, 1) \
+    c(7, onWifiMonitoringThreshouldChanged, \
+        ON_WIFI_MONITORING_THRESHOULD_CHANGED, 0) \
+    c(8, onWifiPdnActivate, ON_WIFI_PDN_ACTIVATE, 0) \
+    c(9, onWifiPdnOOS, ON_WIFI_PDN_OOS, 1) \
+    c(10, onWifiPingRequest, ON_WIFI_PING_REQUEST, 0) \
+    c(11, onWifiRoveout, ON_WIFI_ROVEOUT, 1)
+
+typedef enum mtk_aidl_mwi_ind {
+#define MTK_AIDL_MWI_IND_(code, name, NAME, strings) \
+    MTK_AIDL_MWI_IND_##NAME = code,
+    MTK_AIDL_MWI_INDICATION_1(MTK_AIDL_MWI_IND_)
+#undef MTK_AIDL_MWI_IND_
+} MTK_AIDL_MWI_IND;
 
 /* IMtkRadioExVoice and its response and indication */
 enum mtk_aidl_voice_req {

@@ -491,12 +491,44 @@ gbinder_writer_append_buffer_object_with_parent(
     return 0;
 }
 
+char*
+gbinder_writer_strdup(
+    GBinderWriter* writer,
+    const char* str)
+{
+    char* copy = NULL;
+
+    if (str) {
+        copy = gbinder_writer_malloc(writer, strlen(str) + 1);
+        strcpy(copy, str);
+    }
+    return copy;
+}
+
+/*
+ * A HIDL string goes out after the call has returned, and only points at
+ * its text: that must belong to the request, like what it wrote itself.
+ */
+static
+void
+fake_assert_owned(
+    GBinderWriter* writer,
+    const char* str)
+{
+    g_assert(!str || g_slist_find(((FakeWriter*)writer)->req->allocs, str));
+}
+
 void
 gbinder_writer_append_hidl_string(
     GBinderWriter* writer,
     const char* str)
 {
-    g_string_append(fake_args(writer), "h ");
+    fake_assert_owned(writer, str);
+    if (str) {
+        g_string_append_printf(fake_args(writer), "h'%s' ", str);
+    } else {
+        g_string_append(fake_args(writer), "h- ");
+    }
 }
 
 void
@@ -505,7 +537,16 @@ gbinder_writer_append_hidl_string_vec(
     const char* data[],
     gssize count)
 {
-    g_string_append(fake_args(writer), "h ");
+    GString* args = fake_args(writer);
+    gssize i;
+
+    g_assert(count >= 0);
+    g_string_append(args, "v[");
+    for (i = 0; i < count; i++) {
+        fake_assert_owned(writer, data[i]);
+        g_string_append_printf(args, i ? ",'%s'" : "'%s'", data[i]);
+    }
+    g_string_append(args, "] ");
 }
 
 void
@@ -598,7 +639,27 @@ gbinder_reader_copy(
     *dest = *src;
 }
 
-/* The HIDL reads find nothing: these tests send AIDL parcels only */
+/*
+ * HIDL reads, in a layout of the tests' own: ints as they are, a vector
+ * as its length followed by NUL-terminated strings or by ints. A struct
+ * reads as nothing.
+ */
+
+static
+gboolean
+fake_read_int(
+    GBinderReader* reader,
+    gint32* value)
+{
+    FakeReader* r = (FakeReader*)reader;
+
+    if (r->req && r->req->size - r->pos >= sizeof(*value)) {
+        memcpy(value, r->req->data + r->pos, sizeof(*value));
+        r->pos += sizeof(*value);
+        return TRUE;
+    }
+    return FALSE;
+}
 
 const void*
 gbinder_reader_read_hidl_struct1(
@@ -626,7 +687,23 @@ char**
 gbinder_reader_read_hidl_string_vec(
     GBinderReader* reader)
 {
-    return NULL;
+    FakeReader* r = (FakeReader*)reader;
+    gint32 count, i;
+    char** strv;
+
+    if (!fake_read_int(reader, &count) || count < 0) {
+        return NULL;
+    }
+    strv = g_new0(char*, count + 1);
+    for (i = 0; i < count; i++) {
+        const char* str = (const char*)r->req->data + r->pos;
+        const char* nul = memchr(str, 0, r->req->size - r->pos);
+
+        g_assert(nul);
+        strv[i] = g_strdup(str);
+        r->pos += nul - str + 1;
+    }
+    return strv;
 }
 
 const void*
@@ -644,7 +721,21 @@ gbinder_reader_read_hidl_vec1(
     gsize* count,
     guint expected_elemsize)
 {
-    return NULL;
+    FakeReader* r = (FakeReader*)reader;
+    gint32 n;
+    const void* values;
+
+    g_assert_cmpuint(expected_elemsize, == ,sizeof(gint32));
+    if (!fake_read_int(reader, &n) || n < 0 ||
+        (gsize)n * sizeof(gint32) > r->req->size - r->pos) {
+        return NULL;
+    }
+    values = r->req->data + r->pos;
+    r->pos += n * sizeof(gint32);
+    if (count) {
+        *count = n;
+    }
+    return values;
 }
 
 gboolean
@@ -652,7 +743,7 @@ gbinder_reader_read_int32(
     GBinderReader* reader,
     gint32* value)
 {
-    return FALSE;
+    return fake_read_int(reader, value);
 }
 
 gboolean
@@ -660,7 +751,7 @@ gbinder_reader_read_uint32(
     GBinderReader* reader,
     guint32* value)
 {
-    return FALSE;
+    return fake_read_int(reader, (gint32*)value);
 }
 
 /*==========================================================================*

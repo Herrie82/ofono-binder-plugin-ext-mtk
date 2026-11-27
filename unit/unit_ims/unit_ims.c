@@ -13,10 +13,91 @@
 
 #include "test_radio_ext.h"
 #include "mtk_ims.h"
+#include "mtk_util.h"
 
 #include <binder_ext_ims.h>
 
+#include <ofono/netreg.h>
+#include <ofono/sim.h>
+#include <ofono/watch.h>
+
 #include <string.h>
+
+/*==========================================================================*
+ * oFono's watch and what the country comes from
+ *==========================================================================*/
+
+static int test_watch_live;
+static char* test_watch_path;
+static const char* test_net_mcc;
+static const char* test_sim_mcc;
+static gboolean test_no_netreg;
+static char* test_database;
+
+/* Never looked into, only compared */
+#define TEST_NETREG ((struct ofono_netreg*)&test_net_mcc)
+#define TEST_SIM ((struct ofono_sim*)&test_sim_mcc)
+
+struct ofono_watch*
+ofono_watch_new(
+    const char* path)
+{
+    struct ofono_watch* watch = g_new0(struct ofono_watch, 1);
+
+    test_watch_live++;
+    g_free(test_watch_path);
+    test_watch_path = g_strdup(path);
+    watch->netreg = test_no_netreg ? NULL : TEST_NETREG;
+    watch->sim = TEST_SIM;
+    return watch;
+}
+
+void
+ofono_watch_unref(
+    struct ofono_watch* watch)
+{
+    g_assert(watch);
+    test_watch_live--;
+    g_free(watch);
+}
+
+const char*
+ofono_netreg_get_mcc(
+    struct ofono_netreg* netreg)
+{
+    g_assert(netreg == TEST_NETREG);
+    return test_net_mcc;
+}
+
+const char*
+ofono_sim_get_mcc(
+    struct ofono_sim* sim)
+{
+    g_assert(sim == TEST_SIM);
+    return test_sim_mcc;
+}
+
+char*
+mtk_util_modem_path(
+    const char* slot)
+{
+    return !g_strcmp0(slot, "imsSlot1") ? g_strdup("/ril_0") : NULL;
+}
+
+char*
+mtk_util_country_for_mcc(
+    const char* database,
+    const char* mcc)
+{
+    g_free(test_database);
+    test_database = g_strdup(database);
+    if (!g_strcmp0(mcc, "204")) {
+        return g_strdup("NL");
+    } else if (!g_strcmp0(mcc, "262")) {
+        return g_strdup("DE");
+    }
+    return NULL;
+}
 
 static int completed;
 static int destroyed;
@@ -53,15 +134,27 @@ on_state(
 
 static
 BinderExtIms*
-setup(
-    const char* wifi)
+setup_with(
+    const char* slot,
+    const char* wifi,
+    guint wfc_preference)
 {
     completed = destroyed = state_changes = 0;
     test_nm_initialized = test_nm_freed = 0;
     test_nm_found = TRUE;
     test_cm_created = test_cm_live = 0;
     test_wifi_interface = wifi;
-    return mtk_ims_new("imsSlot1", test_radio_new());
+    test_net_mcc = test_sim_mcc = NULL;
+    test_no_netreg = FALSE;
+    return mtk_ims_new(slot, test_radio_new(), wfc_preference);
+}
+
+static
+BinderExtIms*
+setup(
+    const char* wifi)
+{
+    return setup_with("imsSlot1", wifi, WFC_PREFERENCE_NONE);
 }
 
 static
@@ -72,6 +165,9 @@ teardown(
     binder_ext_ims_unref(ext);
     g_assert_cmpint(test_radio.handlers, == ,0);
     g_assert_cmpint(test_radio.refs, == ,1);
+    g_assert_cmpint(test_watch_live, == ,0);
+    g_clear_pointer(&test_watch_path, g_free);
+    g_clear_pointer(&test_database, g_free);
 }
 
 static
@@ -227,6 +323,197 @@ test_long_interface(void)
 
 static
 void
+test_wfc_preference(void)
+{
+    BinderExtIms* ext = setup_with("imsSlot1", "wlan0",
+        WFC_PREFERENCE_WIFI_PREFERRED);
+
+    /* Along with Wi-Fi itself, each time IMS is turned on */
+    g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
+    test_radio_complete(RADIO_ERROR_NONE, 0);
+    g_assert_cmpint(test_radio.wfc_profiles, == ,1);
+    g_assert_cmpuint(test_radio.last_wfc, == ,WFC_PREFERENCE_WIFI_PREFERRED);
+    g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
+    test_radio_complete(RADIO_ERROR_NONE, 0);
+    g_assert_cmpint(test_radio.wfc_profiles, == ,2);
+    g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_OFF));
+    test_radio_complete(RADIO_ERROR_NONE, 0);
+    g_assert_cmpint(test_radio.wfc_profiles, == ,2);
+    teardown(ext);
+
+    /* Left to the modem, or no Wi-Fi to prefer */
+    ext = setup("wlan0");
+    g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
+    test_radio_complete(RADIO_ERROR_NONE, 0);
+    g_assert_cmpint(test_radio.wfc_profiles, == ,0);
+    teardown(ext);
+    ext = setup_with("imsSlot1", "", WFC_PREFERENCE_WIFI_ONLY);
+    g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
+    test_radio_complete(RADIO_ERROR_NONE, 0);
+    g_assert_cmpint(test_radio.wfc_profiles, == ,0);
+    teardown(ext);
+}
+
+/* Registered, with the access point coming from ConnMan */
+static
+BinderExtIms*
+setup_connman(void)
+{
+    BinderExtIms* ext = setup("wlan0");
+
+    test_nm_found = FALSE;
+    g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
+    test_radio_complete(RADIO_ERROR_NONE, 0);
+    g_assert_cmpint(test_cm_live, == ,1);
+    return ext;
+}
+
+static
+void
+test_wifi_association(void)
+{
+    BinderExtIms* ext = setup_connman();
+
+    /* The access point, then the signal level that goes with it */
+    test_cm_wifi("Home", "34:97:f6:01:b9:fc", 70);
+    g_assert_cmpint(test_radio.wifi_associated, == ,1);
+    g_assert(test_radio.last_associated);
+    g_assert_cmpstr(test_radio.last_ssid, == ,"Home");
+    g_assert_cmpstr(test_radio.last_bssid, == ,"34:97:f6:01:b9:fc");
+    g_assert_cmpuint(test_radio.last_mtu, == ,1500);
+    g_assert_cmpstr(test_radio.last_mac, == ,"a2:37:5a:4d:cd:76");
+    g_assert_cmpint(test_radio.signal_levels, == ,1);
+    g_assert_cmpint(test_radio.last_rssi, == ,-50);
+
+    /* Only the strength: nothing, as long as the modem asks for nothing */
+    test_cm_wifi("Home", "34:97:f6:01:b9:fc", 20);
+    g_assert_cmpint(test_radio.wifi_associated, == ,1);
+    g_assert_cmpint(test_radio.signal_levels, == ,1);
+
+    /* Another access point */
+    test_cm_wifi("Home", "34:97:f6:01:b9:fd", 70);
+    g_assert_cmpint(test_radio.wifi_associated, == ,2);
+    g_assert_cmpstr(test_radio.last_bssid, == ,"34:97:f6:01:b9:fd");
+    g_assert_cmpint(test_radio.signal_levels, == ,2);
+
+    /* None: our own address still goes along, once */
+    test_cm_wifi(NULL, NULL, 0);
+    g_assert_cmpint(test_radio.wifi_associated, == ,3);
+    g_assert(!test_radio.last_associated);
+    g_assert_cmpstr(test_radio.last_mac, == ,"a2:37:5a:4d:cd:76");
+    test_cm_wifi(NULL, NULL, 0);
+    g_assert_cmpint(test_radio.wifi_associated, == ,3);
+    g_assert_cmpint(test_radio.signal_levels, == ,2);
+
+    /* Back, and once more after IMS is registered again: a new watch */
+    test_cm_wifi("Home", "34:97:f6:01:b9:fc", 70);
+    g_assert_cmpint(test_radio.wifi_associated, == ,4);
+    g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
+    test_radio_complete(RADIO_ERROR_NONE, 0);
+    test_cm_wifi("Home", "34:97:f6:01:b9:fc", 70);
+    g_assert_cmpint(test_radio.wifi_associated, == ,5);
+    g_assert(test_radio.last_associated);
+    teardown(ext);
+}
+
+static
+void
+test_signal_level(void)
+{
+    static const gint32 levels[] = { -90, -75, -85 };
+    BinderExtIms* ext = setup_connman();
+
+    /* Asked before there's an access point: nothing to say yet */
+    test_radio_rssi_thresholds(TRUE, levels, G_N_ELEMENTS(levels));
+    g_assert_cmpint(test_radio.signal_levels, == ,0);
+
+    test_cm_wifi("Home", "34:97:f6:01:b9:fc", 65);
+    g_assert_cmpint(test_radio.signal_levels, == ,1);
+    g_assert_cmpint(test_radio.last_rssi, == ,-55);
+
+    /* Past -75 and -85, as asked: said. Not past any: not. */
+    test_cm_wifi("Home", "34:97:f6:01:b9:fc", 40);
+    g_assert_cmpint(test_radio.signal_levels, == ,2);
+    g_assert_cmpint(test_radio.last_rssi, == ,-80);
+    test_cm_wifi("Home", "34:97:f6:01:b9:fc", 38);
+    g_assert_cmpint(test_radio.signal_levels, == ,2);
+    test_cm_wifi("Home", "34:97:f6:01:b9:fc", 33);
+    g_assert_cmpint(test_radio.signal_levels, == ,3);
+    g_assert_cmpint(test_radio.last_rssi, == ,-87);
+    test_cm_wifi("Home", "34:97:f6:01:b9:fc", 25);
+    g_assert_cmpint(test_radio.signal_levels, == ,4);
+    g_assert_cmpint(test_radio.last_rssi, == ,-95);
+
+    /* New levels: where the signal is against them, at once */
+    test_radio_rssi_thresholds(TRUE, levels, 1);
+    g_assert_cmpint(test_radio.signal_levels, == ,5);
+    test_cm_wifi("Home", "34:97:f6:01:b9:fc", 31);
+    g_assert_cmpint(test_radio.signal_levels, == ,6);
+    g_assert_cmpint(test_radio.last_rssi, == ,-89);
+    test_cm_wifi("Home", "34:97:f6:01:b9:fc", 70);
+    g_assert_cmpint(test_radio.signal_levels, == ,6);
+
+    /* Not wanted any more */
+    test_radio_rssi_thresholds(FALSE, NULL, 0);
+    test_cm_wifi("Home", "34:97:f6:01:b9:fc", 10);
+    g_assert_cmpint(test_radio.signal_levels, == ,6);
+    teardown(ext);
+}
+
+static
+void
+test_location(void)
+{
+    BinderExtIms* ext = setup("");
+
+    g_assert_cmpstr(test_watch_path, == ,"/ril_0");
+
+    /* The country of the network we're on */
+    test_net_mcc = "204";
+    test_sim_mcc = "262";
+    test_radio_location_request("100", "0");
+    g_assert_cmpint(test_radio.locations, == ,1);
+    g_assert_cmpstr(test_radio.last_account, == ,"100");
+    g_assert_cmpstr(test_radio.last_flag, == ,"0");
+    g_assert_cmpstr(test_radio.last_country, == ,"NL");
+    g_assert_cmpstr(test_database, == ,
+        "/usr/share/mobile-broadband-provider-info/serviceproviders.xml");
+
+    /* Or else of the SIM's, or none: answered all the same */
+    test_net_mcc = NULL;
+    test_radio_location_request("1", "1");
+    g_assert_cmpstr(test_radio.last_country, == ,"DE");
+    test_sim_mcc = NULL;
+    test_radio_location_request("1", "1");
+    g_assert_cmpstr(test_radio.last_country, == ,"(null)");
+    test_net_mcc = "310";
+    test_radio_location_request("1", "1");
+    g_assert_cmpstr(test_radio.last_country, == ,"(null)");
+    g_assert_cmpint(test_radio.locations, == ,4);
+    teardown(ext);
+
+    /* No network registration at all: the SIM's */
+    test_no_netreg = TRUE;
+    ext = mtk_ims_new("imsSlot1", test_radio_new(), WFC_PREFERENCE_NONE);
+    test_net_mcc = "204";
+    test_sim_mcc = "262";
+    test_radio_location_request("1", "1");
+    g_assert_cmpstr(test_radio.last_country, == ,"DE");
+    teardown(ext);
+    test_no_netreg = FALSE;
+
+    /* No modem to watch */
+    ext = setup_with("bogus", "", WFC_PREFERENCE_NONE);
+    g_assert_cmpint(test_watch_live, == ,0);
+    test_net_mcc = "204";
+    test_radio_location_request("1", "1");
+    g_assert_cmpint(test_radio.locations, == ,1);
+    g_assert_cmpstr(test_radio.last_country, == ,"(null)");
+    teardown(ext);
+}
+
+static
+void
 test_state(void)
 {
     BinderExtIms* ext = setup("");
@@ -266,5 +553,9 @@ main(
     g_test_add_func("/ims/connman", test_connman);
     g_test_add_func("/ims/long_interface", test_long_interface);
     g_test_add_func("/ims/state", test_state);
+    g_test_add_func("/ims/wfc_preference", test_wfc_preference);
+    g_test_add_func("/ims/wifi_association", test_wifi_association);
+    g_test_add_func("/ims/signal_level", test_signal_level);
+    g_test_add_func("/ims/location", test_location);
     return g_test_run();
 }

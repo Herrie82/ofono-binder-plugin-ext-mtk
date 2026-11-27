@@ -32,6 +32,8 @@ static struct test_radio_handler {
     MtkRadioExtImsRegistrationInfoFunc reg_info;
     MtkRadioExtSmsReportFunc sms_report;
     MtkRadioExtSmsIncomingFunc new_sms;
+    MtkRadioExtLocationRequestFunc location;
+    MtkRadioExtRssiThresholdsFunc thresholds;
     void* user_data;
 } handlers[MAX_HANDLERS];
 
@@ -139,6 +141,36 @@ test_radio_new_sms(
     }
 }
 
+void
+test_radio_location_request(
+    const char* account,
+    const char* flag)
+{
+    guint i;
+
+    for (i = 0; i < MAX_HANDLERS; i++) {
+        if (handlers[i].location) {
+            handlers[i].location(RADIO, account, flag, handlers[i].user_data);
+        }
+    }
+}
+
+void
+test_radio_rssi_thresholds(
+    gboolean enabled,
+    const gint32* thresholds,
+    guint count)
+{
+    guint i;
+
+    for (i = 0; i < MAX_HANDLERS; i++) {
+        if (handlers[i].thresholds) {
+            handlers[i].thresholds(RADIO, enabled, thresholds, count,
+                handlers[i].user_data);
+        }
+    }
+}
+
 static
 struct test_radio_handler*
 test_radio_new_handler(
@@ -240,6 +272,30 @@ mtk_radio_ext_add_call_info_handler(
     struct test_radio_handler* h = test_radio_new_handler(user_data);
 
     h->call_info = handler;
+    return h->id;
+}
+
+gulong
+mtk_radio_ext_add_location_request_handler(
+    MtkRadioExt* self,
+    MtkRadioExtLocationRequestFunc handler,
+    void* user_data)
+{
+    struct test_radio_handler* h = test_radio_new_handler(user_data);
+
+    h->location = handler;
+    return h->id;
+}
+
+gulong
+mtk_radio_ext_add_rssi_thresholds_handler(
+    MtkRadioExt* self,
+    MtkRadioExtRssiThresholdsFunc handler,
+    void* user_data)
+{
+    struct test_radio_handler* h = test_radio_new_handler(user_data);
+
+    h->thresholds = handler;
     return h->id;
 }
 
@@ -350,6 +406,69 @@ mtk_radio_ext_set_wifi_ip_address(
     const char* dns_servers)
 {
     test_radio.wifi_ip++;
+}
+
+static
+void
+test_radio_copy(
+    char* dest,
+    gsize size,
+    const char* src)
+{
+    g_strlcpy(dest, src ? src : "(null)", size);
+}
+
+void
+mtk_radio_ext_set_wifi_associated(
+    MtkRadioExt* self,
+    const char* ifname,
+    gboolean associated,
+    const char* ssid,
+    const char* bssid,
+    guint mtu,
+    const char* mac)
+{
+    test_radio.wifi_associated++;
+    test_radio.last_associated = associated;
+    test_radio_copy(test_radio.last_ssid, sizeof(test_radio.last_ssid), ssid);
+    test_radio_copy(test_radio.last_bssid, sizeof(test_radio.last_bssid),
+        bssid);
+    test_radio.last_mtu = mtu;
+    test_radio_copy(test_radio.last_mac, sizeof(test_radio.last_mac), mac);
+}
+
+void
+mtk_radio_ext_set_wifi_signal_level(
+    MtkRadioExt* self,
+    gint32 rssi)
+{
+    test_radio.signal_levels++;
+    test_radio.last_rssi = rssi;
+}
+
+void
+mtk_radio_ext_set_wfc_profile(
+    MtkRadioExt* self,
+    guint preference)
+{
+    test_radio.wfc_profiles++;
+    test_radio.last_wfc = preference;
+}
+
+void
+mtk_radio_ext_set_location_info(
+    MtkRadioExt* self,
+    const char* account_id,
+    const char* broadcast_flag,
+    const char* country)
+{
+    test_radio.locations++;
+    test_radio_copy(test_radio.last_account, sizeof(test_radio.last_account),
+        account_id);
+    test_radio_copy(test_radio.last_flag, sizeof(test_radio.last_flag),
+        broadcast_flag);
+    test_radio_copy(test_radio.last_country, sizeof(test_radio.last_country),
+        country);
 }
 
 guint
