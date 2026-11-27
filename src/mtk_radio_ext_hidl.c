@@ -241,7 +241,7 @@ mtk_radio_ext_hidl_set_wifi_enabled_args(
     /* WIFI_ENABLE_CAUSE, named isFlightModeOn in the interface */
     guint32 cause = va_arg(va, guint32);
 
-    gbinder_writer_append_hidl_string(args, ifname);
+    gbinder_writer_append_hidl_string_copy(args, ifname);
     gbinder_writer_append_int32(args, is_wifi_enabled);
     gbinder_writer_append_int32(args, cause);
 }
@@ -258,15 +258,15 @@ mtk_radio_ext_hidl_legacy_set_wifi_ip_address_args(
     const char* dns_count = va_arg(va, const char*);
     const char* dns_servers = va_arg(va, const char*);
 
-    gbinder_writer_append_hidl_string(args, if_name);
-    gbinder_writer_append_hidl_string(args, ipv4_addr);
-    gbinder_writer_append_hidl_string(args, "");
+    gbinder_writer_append_hidl_string_copy(args, if_name);
+    gbinder_writer_append_hidl_string_copy(args, ipv4_addr);
+    gbinder_writer_append_hidl_string_copy(args, "");
     gbinder_writer_append_int32(args, atoi(ipv4_prefix_len));
     gbinder_writer_append_int32(args, 0);
-    gbinder_writer_append_hidl_string(args, ipv4_gateway);
-    gbinder_writer_append_hidl_string(args, "");
+    gbinder_writer_append_hidl_string_copy(args, ipv4_gateway);
+    gbinder_writer_append_hidl_string_copy(args, "");
     gbinder_writer_append_int32(args, atoi(dns_count));
-    gbinder_writer_append_hidl_string(args, dns_servers);
+    gbinder_writer_append_hidl_string_copy(args, dns_servers);
 }
 
 static void
@@ -292,9 +292,18 @@ mtk_radio_ext_hidl_3_0_set_wifi_ip_address_args(
         dnsServers
     };
     gssize count = sizeof(data) / sizeof(data[0]);
+    gssize i;
 
     DBG("ifName: %s, ipv4Addr: %s, ipv4PrefixLen: %s, ipv4Gateway: %s, dnsCount: %s, dnsServers: %s",
         ifName, ipv4Addr, ipv4PrefixLen, ipv4Gateway, dnsCount, dnsServers);
+
+    /*
+     * The vector only points at the strings, and the transaction goes out
+     * after we return: two of them are on the caller's stack.
+     */
+    for (i = 0; i < count; i++) {
+        data[i] = gbinder_writer_strdup(args, data[i]);
+    }
     gbinder_writer_append_hidl_string_vec(args, data, count);
 }
 
