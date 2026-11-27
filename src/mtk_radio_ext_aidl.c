@@ -1122,7 +1122,7 @@ mtk_radio_ext_aidl_dispatch_at_command(
     gbinder_local_request_init_writer(req, &writer);
     gbinder_writer_append_int32(&writer, serial);
     gbinder_writer_append_byte_array(&writer, command, (gint32)len);
-    gbinder_writer_append_int32(&writer, MTK_AIDL_CLIENT_IMS);
+    gbinder_writer_append_int32(&writer, MTK_AIDL_CLIENT_SLOT);
     status = gbinder_client_transact_sync_oneway(self->modem_client, code,
         req);
     if (status != GBINDER_STATUS_OK) {

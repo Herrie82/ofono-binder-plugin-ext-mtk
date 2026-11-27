@@ -77,6 +77,7 @@
 #define MTK_RADIO_AIDL_ATCI_RESP_SEND_ATCI_RESPONSE AIDL_FC(0)
 
 #define MTK_AIDL_CLIENT_IMS 1 /* used for clientId in AIDL requests */
+#define MTK_AIDL_CLIENT_SLOT 0 /* the RIL answers ATCI on clientId 0 only */
 
 /*
  * AIDL transaction codes = FIRST_CALL_TRANSACTION + offset.
