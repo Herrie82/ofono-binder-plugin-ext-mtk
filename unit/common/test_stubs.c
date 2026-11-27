@@ -61,11 +61,13 @@ property_get(
     char* value,
     const char* default_value)
 {
-    /* Like the real thing, this may fill PROP_VALUE_MAX bytes */
-    const size_t len = MIN(strlen(test_wifi_interface), PROP_VALUE_MAX - 1);
+    /* Like the real thing: the default when empty, at most PROP_VALUE_MAX */
+    const char* str = test_wifi_interface[0] ? test_wifi_interface :
+        default_value ? default_value : "";
+    const size_t len = MIN(strlen(str), PROP_VALUE_MAX - 1);
 
     /* memcpy, because the sanitizers see through it */
-    memcpy(value, test_wifi_interface, len);
+    memcpy(value, str, len);
     value[len] = 0;
     return (int)len;
 }

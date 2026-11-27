@@ -424,7 +424,7 @@ mtk_ims_set_registration(
 
     DBG("%s, IMS registration: %d", self->slot, enabled);
 
-    property_get("wifi.interface", self->ifname, ""); // seems to exist on mediateks, should be enough?
+    property_get("wifi.interface", self->ifname, "wlan0");
     have_wifi_interface = strcmp(self->ifname, "") != 0;
 
     mtk_radio_ext_set_ims_cfg_feature_value(self->radio_ext,

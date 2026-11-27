@@ -186,10 +186,11 @@ test_register(void)
 {
     BinderExtIms* ext = setup("");
 
+    /* No wifi.interface: Wi-Fi calling still goes on, over wlan0 */
     g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
-    g_assert_cmpint(test_radio.cfg_feature, == ,1);
-    g_assert_cmpint(test_radio.wifi_enabled, == ,0);
-    g_assert_cmpint(test_nm_initialized, == ,0);
+    g_assert_cmpint(test_radio.cfg_feature, == ,2);
+    g_assert_cmpint(test_radio.wifi_enabled, == ,1);
+    g_assert_cmpint(test_nm_initialized, == ,1);
     test_radio_complete(RADIO_ERROR_NONE, 0);
     g_assert_cmpint(completed, == ,1);
     g_assert_cmpint(last_result, == ,BINDER_EXT_IMS_RESULT_OK);
@@ -198,6 +199,26 @@ test_register(void)
     g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
     test_radio_complete(RADIO_ERROR_GENERIC_FAILURE, 0);
     g_assert_cmpint(last_result, == ,BINDER_EXT_IMS_RESULT_ERROR);
+    teardown(ext);
+}
+
+/* wifi.interface wins when the vendor sets it, wlan0 otherwise */
+static
+void
+test_default_interface(void)
+{
+    BinderExtIms* ext = setup("");
+
+    g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
+    test_radio_complete(RADIO_ERROR_NONE, 0);
+    g_assert_cmpint(test_radio.wifi_enabled, == ,1);
+    g_assert_cmpstr(test_radio.last_wifi_ifname, == ,"wlan0");
+    teardown(ext);
+
+    ext = setup("wlan1");
+    g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
+    test_radio_complete(RADIO_ERROR_NONE, 0);
+    g_assert_cmpstr(test_radio.last_wifi_ifname, == ,"wlan1");
     teardown(ext);
 }
 
@@ -363,13 +384,8 @@ test_wfc_preference(void)
     g_assert_cmpint(test_radio.wfc_profiles, == ,2);
     teardown(ext);
 
-    /* Left to the modem, or no Wi-Fi to prefer */
+    /* Left to the modem */
     ext = setup("wlan0");
-    g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
-    test_radio_complete(RADIO_ERROR_NONE, 0);
-    g_assert_cmpint(test_radio.wfc_profiles, == ,0);
-    teardown(ext);
-    ext = setup_with("imsSlot1", "", WFC_PREFERENCE_WIFI_ONLY);
     g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
     test_radio_complete(RADIO_ERROR_NONE, 0);
     g_assert_cmpint(test_radio.wfc_profiles, == ,0);
@@ -586,6 +602,7 @@ main(
 {
     g_test_init(&argc, &argv, NULL);
     g_test_add_func("/ims/register", test_register);
+    g_test_add_func("/ims/default_interface", test_default_interface);
     g_test_add_func("/ims/submit_failure", test_submit_failure);
     g_test_add_func("/ims/cancel", test_cancel);
     g_test_add_func("/ims/network_manager", test_network_manager);
