@@ -62,6 +62,17 @@ typedef enum wifi_enable_cause {
     WIFI_ENABLE_CAUSE_SEND_APM = 0x10,
 } WIFI_ENABLE_CAUSE;
 
+/* setWfcProfile (AT+EWFCP). NONE is ours: the modem keeps its own. */
+typedef enum wfc_preference {
+    WFC_PREFERENCE_NONE = 0,
+    WFC_PREFERENCE_WIFI_PREFERRED = 1,
+    WFC_PREFERENCE_CELLULAR_PREFERRED = 2,
+    WFC_PREFERENCE_WIFI_ONLY = 3
+} WFC_PREFERENCE;
+
+/* setLocationInfo takes 16 strings, onLocationRequest starts with two */
+#define MTK_LOCATION_INFO_COUNT (16)
+
 /* TelephonyManager.NETWORK_TYPES */
 /* note: the numeric values are different from RADIO_TECH enum */
 typedef enum network_type {
