@@ -134,9 +134,10 @@ on_state(
 
 static
 BinderExtIms*
-setup_slot(
+setup_with(
     const char* slot,
-    const char* wifi)
+    const char* wifi,
+    guint wfc_preference)
 {
     completed = destroyed = state_changes = 0;
     test_nm_initialized = test_nm_freed = 0;
@@ -145,7 +146,7 @@ setup_slot(
     test_wifi_interface = wifi;
     test_net_mcc = test_sim_mcc = NULL;
     test_no_netreg = FALSE;
-    return mtk_ims_new(slot, test_radio_new());
+    return mtk_ims_new(slot, test_radio_new(), wfc_preference);
 }
 
 static
@@ -153,7 +154,7 @@ BinderExtIms*
 setup(
     const char* wifi)
 {
-    return setup_slot("imsSlot1", wifi);
+    return setup_with("imsSlot1", wifi, WFC_PREFERENCE_NONE);
 }
 
 static
@@ -343,6 +344,39 @@ test_state(void)
 }
 
 static
+void
+test_wfc_preference(void)
+{
+    BinderExtIms* ext = setup_with("imsSlot1", "wlan0",
+        WFC_PREFERENCE_WIFI_PREFERRED);
+
+    /* Along with Wi-Fi itself, each time IMS is turned on */
+    g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
+    test_radio_complete(RADIO_ERROR_NONE, 0);
+    g_assert_cmpint(test_radio.wfc_profiles, == ,1);
+    g_assert_cmpuint(test_radio.last_wfc, == ,WFC_PREFERENCE_WIFI_PREFERRED);
+    g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
+    test_radio_complete(RADIO_ERROR_NONE, 0);
+    g_assert_cmpint(test_radio.wfc_profiles, == ,2);
+    g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_OFF));
+    test_radio_complete(RADIO_ERROR_NONE, 0);
+    g_assert_cmpint(test_radio.wfc_profiles, == ,2);
+    teardown(ext);
+
+    /* Left to the modem, or no Wi-Fi to prefer */
+    ext = setup("wlan0");
+    g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
+    test_radio_complete(RADIO_ERROR_NONE, 0);
+    g_assert_cmpint(test_radio.wfc_profiles, == ,0);
+    teardown(ext);
+    ext = setup_with("imsSlot1", "", WFC_PREFERENCE_WIFI_ONLY);
+    g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
+    test_radio_complete(RADIO_ERROR_NONE, 0);
+    g_assert_cmpint(test_radio.wfc_profiles, == ,0);
+    teardown(ext);
+}
+
+static
 BinderExtIms*
 setup_connman(void)
 {
@@ -481,7 +515,7 @@ test_location(void)
 
     /* No network registration at all: the SIM's */
     test_no_netreg = TRUE;
-    ext = mtk_ims_new("imsSlot1", test_radio_new());
+    ext = mtk_ims_new("imsSlot1", test_radio_new(), WFC_PREFERENCE_NONE);
     test_net_mcc = "204";
     test_sim_mcc = "262";
     test_radio_location_request("1", "1");
@@ -490,7 +524,7 @@ test_location(void)
     test_no_netreg = FALSE;
 
     /* No modem to watch */
-    ext = setup_slot("bogus", "");
+    ext = setup_with("bogus", "", WFC_PREFERENCE_NONE);
     g_assert_cmpint(test_watch_live, == ,0);
     test_net_mcc = "204";
     test_radio_location_request("1", "1");
@@ -512,6 +546,7 @@ main(
     g_test_add_func("/ims/connman", test_connman);
     g_test_add_func("/ims/long_interface", test_long_interface);
     g_test_add_func("/ims/state", test_state);
+    g_test_add_func("/ims/wfc_preference", test_wfc_preference);
     g_test_add_func("/ims/wifi_association", test_wifi_association);
     g_test_add_func("/ims/signal_level", test_signal_level);
     g_test_add_func("/ims/location", test_location);

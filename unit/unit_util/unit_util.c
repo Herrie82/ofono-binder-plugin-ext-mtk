@@ -12,6 +12,8 @@
  */
 
 #include "mtk_util.h"
+#include "mtk_radio_ext.h"
+#include "mtk_radio_ext_types.h"
 
 #include <glib/gstdio.h>
 
@@ -336,6 +338,22 @@ test_country(void)
     g_free(path);
 }
 
+static
+void
+test_wfc_preference(void)
+{
+    g_assert_cmpuint(mtk_util_wfc_preference("wifi"), == ,
+        WFC_PREFERENCE_WIFI_PREFERRED);
+    g_assert_cmpuint(mtk_util_wfc_preference("cellular"), == ,
+        WFC_PREFERENCE_CELLULAR_PREFERRED);
+    g_assert_cmpuint(mtk_util_wfc_preference("wifi-only"), == ,
+        WFC_PREFERENCE_WIFI_ONLY);
+    g_assert_cmpuint(mtk_util_wfc_preference(NULL), == ,WFC_PREFERENCE_NONE);
+    g_assert_cmpuint(mtk_util_wfc_preference(""), == ,WFC_PREFERENCE_NONE);
+    g_assert_cmpuint(mtk_util_wfc_preference("WiFi"), == ,
+        WFC_PREFERENCE_NONE);
+}
+
 int
 main(
     int argc,
@@ -354,5 +372,6 @@ main(
     g_test_add_func("/util/status_report_ref", test_status_report_ref);
     g_test_add_func("/util/emergency_number", test_emergency_number);
     g_test_add_func("/util/country", test_country);
+    g_test_add_func("/util/wfc_preference", test_wfc_preference);
     return g_test_run();
 }

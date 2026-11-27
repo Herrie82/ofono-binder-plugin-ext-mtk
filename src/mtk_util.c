@@ -14,6 +14,8 @@
  */
 
 #include "mtk_util.h"
+#include "mtk_radio_ext.h"
+#include "mtk_radio_ext_types.h"
 
 #include <arpa/inet.h>
 #include <string.h>
@@ -304,6 +306,20 @@ mtk_util_country_for_mcc(
     }
     g_free(text);
     return parse.found;
+}
+
+guint
+mtk_util_wfc_preference(
+    const char* name)
+{
+    if (!g_strcmp0(name, "wifi")) {
+        return WFC_PREFERENCE_WIFI_PREFERRED;
+    } else if (!g_strcmp0(name, "cellular")) {
+        return WFC_PREFERENCE_CELLULAR_PREFERRED;
+    } else if (!g_strcmp0(name, "wifi-only")) {
+        return WFC_PREFERENCE_WIFI_ONLY;
+    }
+    return WFC_PREFERENCE_NONE;
 }
 
 /*

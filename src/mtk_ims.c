@@ -84,6 +84,7 @@ typedef struct mtk_ims {
     gulong location_id;
     gulong thresholds_id;
     struct ofono_watch* watch;
+    guint wfc_preference;
     /* What the modem was last told of the access point */
     gboolean associated;
     char* ssid;
@@ -433,6 +434,10 @@ mtk_ims_set_registration(
 
         mtk_radio_ext_set_wifi_enabled(self->radio_ext, self->ifname,
             enabled);
+        if (enabled && self->wfc_preference != WFC_PREFERENCE_NONE) {
+            mtk_radio_ext_set_wfc_profile(self->radio_ext,
+                self->wfc_preference);
+        }
 
         DBG("wifi interface is %s", self->ifname);
     }
@@ -520,7 +525,8 @@ mtk_ims_iface_init(
 BinderExtIms*
 mtk_ims_new(
     const char* slot,
-    MtkRadioExt* radio_ext)
+    MtkRadioExt* radio_ext,
+    guint wfc_preference)
 {
     MtkIms* self = g_object_new(THIS_TYPE, NULL);
     char* path = mtk_util_modem_path(slot);
@@ -532,6 +538,7 @@ mtk_ims_new(
     self->slot = g_strdup(slot);
     self->radio_ext = mtk_radio_ext_ref(radio_ext);
     self->ims_state = BINDER_EXT_IMS_STATE_NOT_REGISTERED;
+    self->wfc_preference = wfc_preference;
     /* For the country, which the modem asks for along with the location */
     self->watch = path ? ofono_watch_new(path) : NULL;
     g_free(path);
