@@ -43,6 +43,7 @@
 #include "mtk_slot.h"
 #include "mtk_radio_ext.h"
 #include "mtk_radio_ext_types.h"
+#include "mtk_util.h"
 
 #include "cm_dbus.h"
 #include "nm_dbus.h"
@@ -50,11 +51,20 @@
 #include <binder_ext_ims_impl.h>
 
 #include <ofono/log.h>
+#include <ofono/netreg.h>
+#include <ofono/sim.h>
+#include <ofono/watch.h>
 #include <gbinder.h>
 
 #include <gutil_macros.h>
 
 #include <hybris/properties/properties.h>
+
+/* Where oFono's own provisioning finds it */
+#ifndef MTK_MBPI_DATABASE
+#  define MTK_MBPI_DATABASE \
+    "/usr/share/mobile-broadband-provider-info/serviceproviders.xml"
+#endif
 
 typedef GObjectClass MtkImsClass;
 typedef struct mtk_ims {
@@ -66,6 +76,8 @@ typedef struct mtk_ims {
     CmWatch* cm_watch;
     gulong reg_status_id;
     gulong reg_info_id;
+    gulong location_id;
+    struct ofono_watch* watch;
     char ifname[PROP_VALUE_MAX];
 } MtkIms;
 
@@ -220,6 +232,41 @@ mtk_ims_nm_callback_wrapper(
         dns_servers);
 }
 
+/* The country of the network we're on, or else of the SIM's */
+static
+char*
+mtk_ims_country(
+    MtkIms* self)
+{
+    struct ofono_watch* watch = self->watch;
+    const char* mcc = NULL;
+
+    if (watch && watch->netreg) {
+        mcc = ofono_netreg_get_mcc(watch->netreg);
+    }
+    if (!mcc && watch && watch->sim) {
+        mcc = ofono_sim_get_mcc(watch->sim);
+    }
+    return mcc ? mtk_util_country_for_mcc(MTK_MBPI_DATABASE, mcc) : NULL;
+}
+
+static
+void
+mtk_ims_location_request(
+    MtkRadioExt* radio,
+    const char* account_id,
+    const char* broadcast_flag,
+    void* user_data)
+{
+    MtkIms* self = THIS(user_data);
+    char* country = mtk_ims_country(self);
+
+    DBG("%s: country %s", self->slot, country ? country : "unknown");
+    mtk_radio_ext_set_location_info(self->radio_ext, account_id,
+        broadcast_flag, country);
+    g_free(country);
+}
+
 /*==========================================================================*
  * BinderExtImsInterface
  *==========================================================================*/
@@ -353,6 +400,7 @@ mtk_ims_new(
     MtkRadioExt* radio_ext)
 {
     MtkIms* self = g_object_new(THIS_TYPE, NULL);
+    char* path = mtk_util_modem_path(slot);
 
     /*
      * This could be the place to register a listener that gets invoked
@@ -361,12 +409,17 @@ mtk_ims_new(
     self->slot = g_strdup(slot);
     self->radio_ext = mtk_radio_ext_ref(radio_ext);
     self->ims_state = BINDER_EXT_IMS_STATE_NOT_REGISTERED;
+    /* For the country, which the modem asks for along with the location */
+    self->watch = path ? ofono_watch_new(path) : NULL;
+    g_free(path);
 
     if (self->radio_ext) {
         self->reg_status_id = mtk_radio_ext_add_ims_reg_status_handler(
             self->radio_ext, mtk_ims_reg_status_changed, self);
         self->reg_info_id = mtk_radio_ext_add_ims_registration_info_handler(
             self->radio_ext, mtk_ims_registration_info_changed, self);
+        self->location_id = mtk_radio_ext_add_location_request_handler(
+            self->radio_ext, mtk_ims_location_request, self);
     }
 
     return BINDER_EXT_IMS(self);
@@ -387,7 +440,11 @@ mtk_ims_finalize(
     cm_watch_free(self->cm_watch);
     mtk_radio_ext_remove_handler(self->radio_ext, self->reg_status_id);
     mtk_radio_ext_remove_handler(self->radio_ext, self->reg_info_id);
+    mtk_radio_ext_remove_handler(self->radio_ext, self->location_id);
     mtk_radio_ext_unref(self->radio_ext);
+    if (self->watch) {
+        ofono_watch_unref(self->watch);
+    }
     g_free(self->slot);
 
     G_OBJECT_CLASS(PARENT_CLASS)->finalize(object);
