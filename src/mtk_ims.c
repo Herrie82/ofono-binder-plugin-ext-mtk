@@ -326,6 +326,16 @@ mtk_ims_wifi_changed(
         mtk_radio_ext_set_wifi_associated(self->radio_ext, self->ifname, TRUE,
             wifi->ssid, wifi->bssid, wifi->mtu, wifi->mac);
         mtk_ims_send_signal_level(self);
+        /*
+         * With IMS registered over LTE, a change of preference is what
+         * made the modem move IMS to Wi-Fi (wohol to epdg_wod within
+         * a millisecond), on the Q25 and on a MediaTek Android phone.
+         * So set it again now that there is an access point to prefer.
+         */
+        if (self->wfc_preference != WFC_PREFERENCE_NONE) {
+            mtk_radio_ext_set_wfc_profile(self->radio_ext,
+                self->wfc_preference);
+        }
     } else if (self->rssi_monitor &&
         mtk_ims_rssi_band(self, self->rssi) != self->rssi_band) {
         mtk_ims_send_signal_level(self);
