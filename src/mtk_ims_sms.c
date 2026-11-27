@@ -167,6 +167,13 @@ mtk_ims_sms_result_callback(
 
     if (result == RADIO_ERROR_NONE) {
         send_result = BINDER_EXT_SMS_SEND_RESULT_OK;
+    } else if (result == MTK_RADIO_EXT_RESULT_NO_ANSWER) {
+        /*
+         * It may have gone out, and oFono resends a failed SMS: duplicates
+         * are worse than a lost message.
+         */
+        ofono_warn("No answer to the IMS SMS, taking it as sent");
+        send_result = BINDER_EXT_SMS_SEND_RESULT_OK;
     } else {
         send_result = BINDER_EXT_SMS_SEND_RESULT_ERROR;
     }

@@ -28,6 +28,12 @@ typedef void (*MtkRadioExtResultFunc)(
     int result,
     void* user_data);
 
+/*
+ * The result is a RADIO_ERROR, or MTK_RADIO_EXT_RESULT_NO_ANSWER for a
+ * request that went out and was never answered.
+ */
+#define MTK_RADIO_EXT_RESULT_NO_ANSWER (-1)
+
 typedef void (*MtkRadioExtSmsResultFunc)(
     MtkRadioExt* radio,
     int result,

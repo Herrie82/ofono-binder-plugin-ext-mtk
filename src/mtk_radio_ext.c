@@ -79,6 +79,7 @@ struct mtk_radio_ext_request {
     guint id;  /* request id */
     gulong tx; /* binder transaction id */
     guint timeout_id;
+    gboolean timed_out; /* sent, but nothing came back */
     MtkRadioExt* radio;
     gint32 response_code;
     MTK_AIDL_INTERFACE aidl_iface;
@@ -669,7 +670,9 @@ mtk_radio_ext_sms_result_fail(
     MtkRadioExtSmsResultRequest* sms_req = (MtkRadioExtSmsResultRequest*)req;
 
     if (sms_req->complete) {
-        sms_req->complete(req->radio, RADIO_ERROR_GENERIC_FAILURE, 0,
+        /* A timeout is no failure: oFono would send it again */
+        sms_req->complete(req->radio, req->timed_out ?
+            MTK_RADIO_EXT_RESULT_NO_ANSWER : RADIO_ERROR_GENERIC_FAILURE, 0,
             req->user_data);
     }
 }
@@ -697,6 +700,7 @@ mtk_radio_ext_request_timeout(
 
     ofono_warn("%s: no response to request %u", req->radio->slot, req->id);
     req->timeout_id = 0;
+    req->timed_out = TRUE;
     mtk_radio_ext_request_abort(req);
     return G_SOURCE_REMOVE;
 }

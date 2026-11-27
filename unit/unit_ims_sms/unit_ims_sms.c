@@ -78,6 +78,13 @@ test_send(void)
     g_assert(send_sms(ext));
     test_radio_complete(RADIO_ERROR_GENERIC_FAILURE, 0);
     g_assert_cmpint(last_result, == ,BINDER_EXT_SMS_SEND_RESULT_ERROR);
+
+    /* Unanswered, it may have gone out: an error would send it again */
+    g_assert(send_sms(ext));
+    test_radio_complete(MTK_RADIO_EXT_RESULT_NO_ANSWER, 0);
+    g_assert_cmpint(last_result, == ,BINDER_EXT_SMS_SEND_RESULT_OK);
+    g_assert_cmpuint(last_ref, == ,0);
+    g_assert_cmpint(completed, == ,3);
     binder_ext_sms_unref(ext);
     g_assert_cmpint(test_radio.refs, == ,1);
 }
