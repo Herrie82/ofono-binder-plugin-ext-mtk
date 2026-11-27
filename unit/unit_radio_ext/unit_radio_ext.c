@@ -29,6 +29,7 @@
 #define IMS "vendor.mediatek.hardware.mtkradioex.ims.IMtkRadioExIms"
 #define VOICE "vendor.mediatek.hardware.mtkradioex.voice.IMtkRadioExVoice"
 #define MODEM "vendor.mediatek.hardware.mtkradioex.modem.IMtkRadioExModem"
+#define MTK_RADIO_HIDL "vendor.mediatek.hardware.mtkradioex@3.0::IMtkRadioEx"
 
 static const char* const all_services[] = {
     IMS "/slot1", VOICE "/slot1", MODEM "/slot1", NULL
@@ -741,8 +742,37 @@ test_wifi(void)
 {
     MtkRadioExt* radio = setup();
 
-    mtk_radio_ext_set_wifi_enabled(radio, "wlan0", 1, 0);
-    assert_tx(IMS, MTK_AIDL_IMS_REQ_SET_WIFI_ENABLED, "s'wlan0' i1 i0 i1");
+    /*
+     * The third value is WIFI_ENABLE_CAUSE: the RIL passes the Wi-Fi
+     * state to the modem only with SEND_WIFI (4) set, so Wi-Fi on is 6
+     * and off is 4, never 0. The last value is the AIDL client id.
+     */
+    mtk_radio_ext_set_wifi_enabled(radio, "wlan0", TRUE);
+    assert_tx(IMS, MTK_AIDL_IMS_REQ_SET_WIFI_ENABLED, "s'wlan0' i1 i6 i1");
+    mtk_radio_ext_set_wifi_enabled(radio, "wlan0", FALSE);
+    assert_tx(IMS, MTK_AIDL_IMS_REQ_SET_WIFI_ENABLED, "s'wlan0' i0 i4 i1");
+    teardown(radio);
+}
+
+static
+void
+test_wifi_hidl(void)
+{
+    static const char* const hidl_services[] = {
+        MTK_RADIO_HIDL "/imsSlot1", NULL
+    };
+    MtkRadioExt* radio;
+
+    fake_gbinder_reset();
+    fake_services = hidl_services;
+    radio = mtk_radio_ext_new("/dev/hwbinder", "imsSlot1");
+    g_assert(radio);
+
+    /* Same values over HIDL, where the interface has no client id */
+    mtk_radio_ext_set_wifi_enabled(radio, "wlan0", TRUE);
+    assert_tx(MTK_RADIO_HIDL, MTK_RADIO_REQ_SET_WIFI_ENABLED, "h i1 i6");
+    mtk_radio_ext_set_wifi_enabled(radio, "wlan0", FALSE);
+    assert_tx(MTK_RADIO_HIDL, MTK_RADIO_REQ_SET_WIFI_ENABLED, "h i0 i4");
     teardown(radio);
 }
 
@@ -767,6 +797,7 @@ main(
         test_logged_indications);
     g_test_add_func("/radio_ext/at_command", test_at_command);
     g_test_add_func("/radio_ext/wifi", test_wifi);
+    g_test_add_func("/radio_ext/wifi_hidl", test_wifi_hidl);
     fake_gbinder_reset();
     return g_test_run();
 }

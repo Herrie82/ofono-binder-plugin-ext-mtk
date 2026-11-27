@@ -2694,10 +2694,10 @@ mtk_radio_ext_set_wifi_enabled_args(
     va_list va)
 {
     // ifname
-    gbinder_writer_append_hidl_string(args, va_arg(va, char*));
+    gbinder_writer_append_hidl_string(args, va_arg(va, const char*));
     // isWifiEnabled
     gbinder_writer_append_int32(args, va_arg(va, guint32));
-    // isFlightModeOn
+    // WIFI_ENABLE_CAUSE, named isFlightModeOn in the interface
     gbinder_writer_append_int32(args, va_arg(va, guint32));
 }
 
@@ -2708,20 +2708,29 @@ mtk_radio_ext_aidl_set_wifi_enabled_args(
     va_list va)
 {
     // ifname
-    gbinder_writer_append_string16(args, va_arg(va, char*));
+    gbinder_writer_append_string16(args, va_arg(va, const char*));
     // isWifiEnabled
     gbinder_writer_append_int32(args, va_arg(va, guint32));
-    // isFlightModeOn
+    // WIFI_ENABLE_CAUSE, named isFlightModeOn in the interface
     gbinder_writer_append_int32(args, va_arg(va, guint32));
 }
 
 void
 mtk_radio_ext_set_wifi_enabled(
     MtkRadioExt* self,
-    char* ifname,
-    guint32 is_wifi_enabled,
-    guint32 is_flight_mode_on)
+    const char* ifname,
+    gboolean wifi_on)
 {
+    /*
+     * The last value is not a flight mode flag, whatever the interface
+     * calls it: without WIFI_ENABLE_CAUSE_SEND_WIFI the RIL keeps the Wi-Fi
+     * state to itself, and the modem never hears that Wi-Fi is up. We
+     * know nothing of airplane mode, so leave that out.
+     */
+    const guint32 cause = WIFI_ENABLE_CAUSE_SEND_WIFI |
+        (wifi_on ? WIFI_ENABLE_CAUSE_WIFI_ON : 0);
+    const guint32 enabled = wifi_on ? 1 : 0;
+
     /*
      * sendWifiEnabledResponse is in IMtkRadioExResponse, which we don't need;
      * over AIDL it goes to IMwiRadioResponse, which we don't register.
@@ -2729,11 +2738,11 @@ mtk_radio_ext_set_wifi_enabled(
     if (MTK_AIDL(self)) {
         mtk_radio_ext_send_untracked(self, MTK_AIDL_IMS_REQ_SET_WIFI_ENABLED,
             mtk_radio_ext_aidl_set_wifi_enabled_args,
-            ifname, is_wifi_enabled, is_flight_mode_on);
+            ifname, enabled, cause);
     } else {
         mtk_radio_ext_send_untracked(self, MTK_RADIO_REQ_SET_WIFI_ENABLED,
             mtk_radio_ext_set_wifi_enabled_args,
-            ifname, is_wifi_enabled, is_flight_mode_on);
+            ifname, enabled, cause);
     }
 }
 
