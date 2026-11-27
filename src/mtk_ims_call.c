@@ -387,7 +387,7 @@ mtk_ims_call_dial(
     // TODO: can we call back into ofono-binder-plugin with imsAospSlot instead?
     GBinderParent parent;
     RadioDial* dialInfo;
-    gint32 initial_size;
+    gsize initial_size;
     GBinderWriter writer;
     RadioRequest* req;
     MtkImsCallResultRequest* result_req = NULL;
@@ -437,7 +437,7 @@ mtk_ims_call_dial(
         gbinder_writer_append_int32(&writer, (gint32)clir);
         gbinder_writer_append_int32(&writer, 0); /* UUS info array size */
         gbinder_writer_overwrite_int32(&writer, initial_size,
-            gbinder_writer_bytes_written(&writer) - initial_size);
+            (gint32)(gbinder_writer_bytes_written(&writer) - initial_size));
     }
 
     return mtk_ims_call_submit(req, result_req);

@@ -174,8 +174,8 @@ mtk_radio_ext_aidl_sms_ims_message(
     int tpdu_len)
 {
     char* tpdu;
-    gint32 ims_initial_size;
-    gint32 gsm_initial_size;
+    gsize ims_initial_size;
+    gsize gsm_initial_size;
     const gint32 tech = RADIO_TECH_FAMILY_3GPP;
     const gboolean retry = FALSE;
     const gint32 message_ref = 0;
@@ -205,9 +205,9 @@ mtk_radio_ext_aidl_sms_ims_message(
     g_free(tpdu);
 
     gbinder_writer_overwrite_int32(writer, gsm_initial_size,
-        gbinder_writer_bytes_written(writer) - gsm_initial_size);
+        (gint32)(gbinder_writer_bytes_written(writer) - gsm_initial_size));
     gbinder_writer_overwrite_int32(writer, ims_initial_size,
-        gbinder_writer_bytes_written(writer) - ims_initial_size);
+        (gint32)(gbinder_writer_bytes_written(writer) - ims_initial_size));
 }
 
 static gboolean
