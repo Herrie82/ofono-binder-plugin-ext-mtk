@@ -35,6 +35,9 @@
 #include <gutil_log.h>
 #include <gutil_macros.h>
 
+/* Long enough for an SMS to go out over a slow IMS connection */
+#define MTK_RADIO_REQUEST_TIMEOUT_SEC (60)
+
 typedef GObjectClass MtkRadioExtClass;
 
 
@@ -73,10 +76,12 @@ typedef void (*MtkRadioExtRequestHandlerFunc)(
 struct mtk_radio_ext_request {
     guint id;  /* request id */
     gulong tx; /* binder transaction id */
+    guint timeout_id;
     MtkRadioExt* radio;
     gint32 response_code;
     MTK_AIDL_INTERFACE aidl_iface;
     MtkRadioExtRequestHandlerFunc handle_response;
+    void (*fail)(MtkRadioExtRequest* req);
     void (*free)(MtkRadioExtRequest* req);
     GDestroyNotify destroy;
     void* user_data;
@@ -585,6 +590,59 @@ mtk_radio_ext_sms_result_response(
 
 static
 void
+mtk_radio_ext_result_fail(
+    MtkRadioExtRequest* req)
+{
+    MtkRadioExtResultRequest* result_req = (MtkRadioExtResultRequest*)req;
+
+    if (result_req->complete) {
+        result_req->complete(req->radio, RADIO_ERROR_GENERIC_FAILURE,
+            req->user_data);
+    }
+}
+
+static
+void
+mtk_radio_ext_sms_result_fail(
+    MtkRadioExtRequest* req)
+{
+    MtkRadioExtSmsResultRequest* sms_req = (MtkRadioExtSmsResultRequest*)req;
+
+    if (sms_req->complete) {
+        sms_req->complete(req->radio, RADIO_ERROR_GENERIC_FAILURE, 0,
+            req->user_data);
+    }
+}
+
+/* Completes the request with an error, this frees it */
+static
+void
+mtk_radio_ext_request_abort(
+    MtkRadioExtRequest* req)
+{
+    MtkRadioExt* self = g_object_ref(req->radio);
+    const guint id = req->id;
+
+    req->fail(req);
+    g_hash_table_remove(self->requests, KEY(id));
+    g_object_unref(self);
+}
+
+static
+gboolean
+mtk_radio_ext_request_timeout(
+    gpointer user_data)
+{
+    MtkRadioExtRequest* req = user_data;
+
+    ofono_warn("%s: no response to request %u", req->radio->slot, req->id);
+    req->timeout_id = 0;
+    mtk_radio_ext_request_abort(req);
+    return G_SOURCE_REMOVE;
+}
+
+static
+void
 mtk_radio_ext_request_default_free(
     MtkRadioExtRequest* req)
 {
@@ -601,6 +659,9 @@ mtk_radio_ext_request_destroy(
 {
     MtkRadioExtRequest* req = user_data;
 
+    if (req->timeout_id) {
+        g_source_remove(req->timeout_id);
+    }
     gbinder_client_cancel(req->radio->client, req->tx);
     if (req->radio->voice_client) {
         gbinder_client_cancel(req->radio->voice_client, req->tx);
@@ -614,6 +675,7 @@ mtk_radio_ext_request_alloc(
     MtkRadioExt* self,
     gint32 resp,
     MtkRadioExtRequestHandlerFunc handler,
+    void (*fail)(MtkRadioExtRequest* req),
     GDestroyNotify destroy,
     void* user_data,
     gsize size)
@@ -623,10 +685,13 @@ mtk_radio_ext_request_alloc(
     req->radio = self;
     req->response_code = resp;
     req->handle_response = handler;
+    req->fail = fail;
     req->id = mtk_radio_ext_new_req_id();
     req->free = mtk_radio_ext_request_default_free;
     req->destroy = destroy;
     req->user_data = user_data;
+    req->timeout_id = g_timeout_add_seconds(MTK_RADIO_REQUEST_TIMEOUT_SEC,
+        mtk_radio_ext_request_timeout, req);
     g_hash_table_insert(self->requests, KEY(req->id), req);
     return req;
 }
@@ -642,7 +707,8 @@ mtk_radio_ext_result_request_new(
 {
     MtkRadioExtResultRequest* req =
         (MtkRadioExtResultRequest*)mtk_radio_ext_request_alloc(self, resp,
-            mtk_radio_ext_result_response, destroy, user_data,
+            mtk_radio_ext_result_response, mtk_radio_ext_result_fail,
+            destroy, user_data,
             sizeof(MtkRadioExtResultRequest));
 
     req->complete = complete;
@@ -660,7 +726,8 @@ mtk_radio_ext_sms_result_request_new(
 {
     MtkRadioExtSmsResultRequest* req =
         (MtkRadioExtSmsResultRequest*)mtk_radio_ext_request_alloc(self, resp,
-            mtk_radio_ext_sms_result_response, destroy, user_data,
+            mtk_radio_ext_sms_result_response, mtk_radio_ext_sms_result_fail,
+            destroy, user_data,
             sizeof(MtkRadioExtSmsResultRequest));
 
     req->complete = complete;
@@ -675,7 +742,14 @@ mtk_radio_ext_request_sent(
     int status,
     void* user_data)
 {
-    ((MtkRadioExtRequest*)user_data)->tx = 0;
+    MtkRadioExtRequest* req = user_data;
+
+    req->tx = 0;
+    if (status != GBINDER_STATUS_OK) {
+        DBG("%s: request %u failed to send: %d", req->radio->slot, req->id,
+            status);
+        mtk_radio_ext_request_abort(req);
+    }
 }
 
 static
@@ -770,6 +844,9 @@ mtk_radio_ext_result_request_submit(
             /* Success */
             return serial;
         }
+
+        /* The caller cleans up after a failure, don't do it twice */
+        req->base.destroy = NULL;
         g_hash_table_remove(self->requests, KEY(serial));
     }
     return 0;
@@ -1138,6 +1215,9 @@ mtk_radio_ext_send_ims_sms_ex(
             /* Success */
             return req_id;
         }
+
+        /* The caller cleans up after a failure, don't do it twice */
+        req->base.destroy = NULL;
         g_hash_table_remove(self->requests, KEY(req_id));
     }
     return 0;
@@ -1195,6 +1275,9 @@ mtk_radio_ext_finalize(
     MtkRadioExt* self = THIS(object);
 
     dbus_ext_cleanup(self);
+
+    /* Pending requests need the clients to cancel their transactions */
+    g_hash_table_destroy(self->requests);
     gbinder_local_object_unref(self->ims_response);
     gbinder_local_object_unref(self->ims_indication);
     gbinder_local_object_unref(self->mtk_response);
@@ -1208,7 +1291,6 @@ mtk_radio_ext_finalize(
     gbinder_remote_object_unref(self->remote);
     gbinder_remote_object_unref(self->voice_remote);
     gutil_idle_pool_unref(self->pool);
-    g_hash_table_destroy(self->requests);
     g_free(self->slot);
     G_OBJECT_CLASS(PARENT_CLASS)->finalize(object);
 }
