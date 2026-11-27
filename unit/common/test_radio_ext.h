@@ -31,6 +31,8 @@ typedef struct test_radio_state {
     int wifi_ip;
     int cfg_feature;
     int set_enabled;
+    gboolean last_enabled;
+    gboolean last_vowifi;
     int cancelled;
     int report_acks;
     gboolean report_ack_ok;

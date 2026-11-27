@@ -144,11 +144,28 @@ mtk_slot_new(
     char* slot_name =  g_strdup_printf("imsSlot%d", radio->slot_index + 1);
     char* aosp_slot_name =  g_strdup_printf("imsAospSlot%d", radio->slot_index + 1);
 
-    self->radio_ext = mtk_radio_ext_new(radio->dev, slot_name);
+    if (radio->interface_type == RADIO_INTERFACE_TYPE_AIDL) {
+        /*
+         * An AIDL vendor (the BraX3's MT6835) has the extension at
+         * vendor.mediatek.hardware.mtkradioex.<area>.IMtkRadioEx<Area>/slotN
+         * on the plugin's own device. IMS calls and SMS go through its
+         * android.hardware.radio IRadio<Area>/imsSlotN, which we don't speak
+         * yet, so this registers IMS and does no more.
+         */
+        char* instance = g_strdup_printf("slot%d", radio->slot_index + 1);
 
-    // Connect to imsAospSlotN on the IRadio interface
-    self->ims_aosp_instance = radio_instance_new_with_modem_slot_and_version(
-        radio->dev, aosp_slot_name, radio->modem, radio->slot_index, radio->version);
+        self->radio_ext = mtk_radio_ext_new_aidl(radio->dev, slot_name,
+            instance);
+        g_free(instance);
+    } else {
+        self->radio_ext = mtk_radio_ext_new(radio->dev, slot_name);
+
+        // Connect to imsAospSlotN on the IRadio interface
+        self->ims_aosp_instance =
+            radio_instance_new_with_modem_slot_and_version(radio->dev,
+                aosp_slot_name, radio->modem, radio->slot_index,
+                radio->version);
+    }
 
     if (self->ims_aosp_instance) {
         self->ims_aosp_client = radio_client_new(self->ims_aosp_instance);

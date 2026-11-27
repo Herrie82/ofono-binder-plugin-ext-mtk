@@ -64,6 +64,13 @@ mtk_radio_ext_new(
     const char* dev,
     const char* slot);
 
+/* For a vendor whose mtkradioex is AIDL (on Android 14 and later) */
+MtkRadioExt*
+mtk_radio_ext_new_aidl(
+    const char* dev,
+    const char* slot,
+    const char* instance);
+
 MtkRadioExt*
 mtk_radio_ext_ref(
     MtkRadioExt* self);
@@ -81,6 +88,7 @@ guint
 mtk_radio_ext_set_enabled(
     MtkRadioExt* self,
     gboolean enabled,
+    gboolean vowifi, /* AIDL only: whether to offer VoWiFi too */
     MtkRadioExtResultFunc complete,
     GDestroyNotify destroy,
     void* user_data);

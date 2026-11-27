@@ -20,6 +20,7 @@
 
 #include "mtk_radio_ext.h"
 #include "mtk_radio_ext_types.h"
+#include "mtk_aidl.h"
 #include "binder_util.h"
 #include "dbus_ext.h"
 #include "mtk_util.h"
@@ -38,10 +39,19 @@
 #define MTK_RADIO_REQUEST_TIMEOUT_SEC (60)
 
 typedef GObjectClass MtkRadioExtClass;
+/*
+ * Over HIDL everything goes through IMtkRadioEx (client). Over AIDL, client
+ * is IMtkRadioExIms, voice_client IMtkRadioExVoice and modem_client
+ * IMtkRadioExModem; mtk_response and mtk_indication are then the voice
+ * ones, and everything is read and written in the AIDL layout.
+ */
 typedef struct mtk_radio_ext {
     GObject parent;
     char* slot;
+    gboolean aidl;
     GBinderClient* client;
+    GBinderClient* voice_client;
+    GBinderClient* modem_client;
     DBusExt* dbus;
     GBinderLocalObject* ims_response;
     GBinderLocalObject* ims_indication;
@@ -52,6 +62,8 @@ typedef struct mtk_radio_ext {
     GUtilIdlePool* pool;
     GHashTable* requests;
 } MtkRadioExt;
+
+#define MTK_AIDL(self) ((self) && (self)->aidl)
 
 GType mtk_radio_ext_get_type() G_GNUC_INTERNAL;
 G_DEFINE_TYPE(MtkRadioExt, mtk_radio_ext, G_TYPE_OBJECT)
@@ -97,6 +109,7 @@ struct mtk_radio_ext_request {
     gulong tx; /* binder transaction id */
     guint timeout_id;
     MtkRadioExt* radio;
+    GBinderClient* client; /* what it went out on */
     gint32 response_code;
     MtkRadioExtRequestHandlerFunc handle_response;
     void (*fail)(MtkRadioExtRequest* req);
@@ -206,10 +219,61 @@ mtk_radio_ext_ind_name(
     return NULL;
 }
 
+/* Names of what we send over AIDL, by the client it goes out on */
+static const char*
+mtk_radio_ext_aidl_req_name(
+    MtkRadioExt* self,
+    GBinderClient* client,
+    guint32 req)
+{
+    if (client == self->client) {
+        switch (req) {
+        case MTK_AIDL_IMS_REQ_ACKNOWLEDGE_LAST_INCOMING_GSM_SMS_EX:
+            return "acknowledgeLastIncomingGsmSmsEx";
+        case MTK_AIDL_IMS_REQ_SET_IMS_REGISTRATION_REPORT:
+            return "setImsRegistrationReport";
+        case MTK_AIDL_IMS_REQ_SET_IMS_CFG_FEATURE_VALUE:
+            return "setImsCfgFeatureValue";
+        case MTK_AIDL_IMS_REQ_SET_IMS_CFG:
+            return "setImscfg";
+        case MTK_AIDL_IMS_REQ_SET_WIFI_ENABLED:
+            return "setWifiEnabled";
+        case MTK_AIDL_IMS_REQ_SET_WIFI_IP_ADDRESS:
+            return "setWifiIpAddress";
+        case MTK_AIDL_IMS_REQ_RESPONSE_ACKNOWLEDGEMENT_MTK:
+            return "responseAcknowledgementMtk";
+        case MTK_AIDL_IMS_REQ_SET_RESPONSE_FUNCTIONS_MTK:
+            return "setResponseFunctionsMtk";
+        }
+    } else if (client == self->voice_client) {
+        switch (req) {
+        case MTK_AIDL_VOICE_REQ_HANGUP_ALL:
+            return "hangupAll";
+        case MTK_AIDL_VOICE_REQ_SET_CALL_INDICATION:
+            return "setCallIndication";
+        case MTK_AIDL_VOICE_REQ_RESPONSE_ACKNOWLEDGEMENT_MTK:
+            return "responseAcknowledgementMtk";
+        case MTK_AIDL_VOICE_REQ_SET_RESPONSE_FUNCTIONS_MTK_IMS:
+            return "setResponseFunctionsMtkIms";
+        }
+    } else if (client == self->modem_client) {
+        switch (req) {
+        case MTK_AIDL_MODEM_REQ_SEND_ATCI_REQUEST:
+            return "sendAtciRequest";
+        case MTK_AIDL_MODEM_REQ_RESPONSE_ACKNOWLEDGEMENT_MTK:
+            return "responseAcknowledgementMtk";
+        case MTK_AIDL_MODEM_REQ_SET_RESPONSE_FUNCTIONS_FOR_ATCI:
+            return "setResponseFunctionsForAtci";
+        }
+    }
+    return NULL;
+}
+
 static
 void
 mtk_radio_ext_log_req(
     MtkRadioExt* self,
+    GBinderClient* client,
     guint32 code,
     guint32 serial)
 {
@@ -220,7 +284,8 @@ mtk_radio_ext_log_req(
     if (!gutil_log_enabled(log, level))
         return;
 
-    name = mtk_radio_ext_req_name(code);
+    name = self->aidl ? mtk_radio_ext_aidl_req_name(self, client, code) :
+        mtk_radio_ext_req_name(code);
 
     if (serial) {
         gutil_log(log, level, "%s< [%08x] %u %s",
@@ -308,6 +373,25 @@ mtk_radio_ext_dump_request(
 
 static
 gulong
+mtk_radio_ext_call2(
+    MtkRadioExt* self,
+    GBinderClient* client,
+    gint32 code,
+    gint32 serial,
+    GBinderLocalRequest* req,
+    GBinderClientReplyFunc reply,
+    GDestroyNotify destroy,
+    void* user_data)
+{
+    mtk_radio_ext_log_req(self, client, code, serial);
+    mtk_radio_ext_dump_request(req);
+
+    return gbinder_client_transact(client, code,
+        GBINDER_TX_FLAG_ONEWAY, req, reply, destroy, user_data);
+}
+
+static
+gulong
 mtk_radio_ext_call(
     MtkRadioExt* self,
     gint32 code,
@@ -317,11 +401,33 @@ mtk_radio_ext_call(
     GDestroyNotify destroy,
     void* user_data)
 {
-    mtk_radio_ext_log_req(self, code, serial);
-    mtk_radio_ext_dump_request(req);
+    return mtk_radio_ext_call2(self, self->client, code, serial, req,
+        reply, destroy, user_data);
+}
 
-    return gbinder_client_transact(self->client, code,
-        GBINDER_TX_FLAG_ONEWAY, req, reply, destroy, user_data);
+/* The end of every AIDL request: who's asking, as MediaTek's own IMS does */
+static
+void
+mtk_radio_ext_aidl_end(
+    GBinderWriter* writer)
+{
+    gbinder_writer_append_int32(writer, MTK_AIDL_CLIENT_ID);
+}
+
+/* A String[], the way android.os.Parcel writes it */
+static
+void
+mtk_radio_ext_aidl_append_strings(
+    GBinderWriter* writer,
+    const char* const* strings,
+    guint count)
+{
+    guint i;
+
+    gbinder_writer_append_int32(writer, count);
+    for (i = 0; i < count; i++) {
+        gbinder_writer_append_string16(writer, strings[i]);
+    }
 }
 
 #define MAYBE_HIDL_STRING(hstr) ((hstr).data.str ? (hstr).data.str : "")
@@ -1007,6 +1113,44 @@ mtk_radio_ext_indication(
     return reply;
 }
 
+/* Hands a response to the request waiting for it; args may be NULL */
+static
+void
+mtk_radio_ext_complete(
+    MtkRadioExt* self,
+    const char* iface,
+    guint code,
+    const RadioResponseInfo* info,
+    const GBinderReader* args,
+    int* status)
+{
+    if (info && info->serial) {
+        MtkRadioExtRequest* pending = g_hash_table_lookup(self->requests,
+            KEY(info->serial));
+
+        if (pending && pending->response_code == (gint32)code) {
+            g_object_ref(self);
+            if (pending->handle_response) {
+                pending->handle_response(pending, info, args);
+            }
+            g_hash_table_remove(self->requests, KEY(info->serial));
+            g_object_unref(self);
+        } else {
+            if (pending) {
+                /* responses like setImsCfgFeatureValue or setImsCfg don't actually have anything to return (they just return RadioError if available)
+                   this will cause a lot of false positives because we assume a request is always available (else its unexpected)
+                   but this is not the cause, at least not when response doesn't return anything but a possible error message (which goes for a lot of IMS methods!)
+                   so lets only mark the status as failed if a request payload does exist and we really don't have a response for it */
+                DBG("Unexpected response %s %u, expected response code is %d", iface, code, pending->response_code);
+                *status = GBINDER_STATUS_FAILED;
+            }
+        }
+    } else {
+        DBG("Failed to parse RadioResponseInfo %s %u", iface, code);
+        *status = GBINDER_STATUS_FAILED;
+    }
+}
+
 static
 GBinderLocalReply*
 mtk_radio_ext_response(
@@ -1032,32 +1176,402 @@ mtk_radio_ext_response(
         mtk_radio_ext_ack(self);
     }
 
-    if (info && info->serial) {
-        MtkRadioExtRequest* pending = g_hash_table_lookup(self->requests,
-            KEY(info->serial));
+    mtk_radio_ext_complete(self, iface, code, info, &reader, status);
+    return NULL;
+}
 
-        if (pending && pending->response_code == code) {
-            g_object_ref(self);
-            if (pending->handle_response) {
-                pending->handle_response(pending, info, &reader);
-            }
-            g_hash_table_remove(self->requests, KEY(info->serial));
-            g_object_unref(self);
-        } else {
-            if (pending) {
-                /* responses like setImsCfgFeatureValue or setImsCfg don't actually have anything to return (they just return RadioError if available)
-                   this will cause a lot of false positives because we assume a request is always available (else its unexpected)
-                   but this is not the cause, at least not when response doesn't return anything but a possible error message (which goes for a lot of IMS methods!)
-                   so lets only mark the status as failed if a request payload does exist and we really don't have a response for it */
-                DBG("Unexpected response %s %u, expected response code is %d", iface, code, pending->response_code);
-                *status = GBINDER_STATUS_FAILED;
-            }
-        }
+/*==========================================================================*
+ * AIDL callbacks
+ *==========================================================================*/
+
+/* What the transaction holds from where the reader is, in AIDL terms */
+static
+void
+mtk_radio_ext_aidl_parcel(
+    MtkAidlParcel* parcel,
+    const GBinderReader* reader)
+{
+    gsize size = 0;
+    const guint8* data = gbinder_reader_get_data(reader, &size);
+    /*
+     * The data is the whole transaction, interface token and all, and the
+     * reader ends where it does: what's left of it is what's ours.
+     */
+    const gsize left = MIN(gbinder_reader_bytes_remaining(reader), size);
+
+    mtk_aidl_parcel_init(parcel, data ? data + (size - left) : NULL, left);
+}
+
+/* Acknowledges, on the interface it came from, what asked for it */
+static
+void
+mtk_radio_ext_aidl_ack(
+    MtkRadioExt* self,
+    const char* iface)
+{
+    GBinderClient* client = NULL;
+    gint32 code = 0;
+
+    if (!g_strcmp0(iface, MTK_AIDL_IMS_RESPONSE) ||
+        !g_strcmp0(iface, MTK_AIDL_IMS_INDICATION)) {
+        client = self->client;
+        code = MTK_AIDL_IMS_REQ_RESPONSE_ACKNOWLEDGEMENT_MTK;
+    } else if (!g_strcmp0(iface, MTK_AIDL_VOICE_RESPONSE) ||
+        !g_strcmp0(iface, MTK_AIDL_VOICE_INDICATION)) {
+        client = self->voice_client;
+        code = MTK_AIDL_VOICE_REQ_RESPONSE_ACKNOWLEDGEMENT_MTK;
+    } else if (!g_strcmp0(iface, MTK_AIDL_ATCI_RESPONSE) ||
+        !g_strcmp0(iface, MTK_AIDL_ATCI_INDICATION)) {
+        client = self->modem_client;
+        code = MTK_AIDL_MODEM_REQ_RESPONSE_ACKNOWLEDGEMENT_MTK;
+    }
+
+    if (client) {
+        GBinderLocalRequest* req = gbinder_client_new_request2(client, code);
+
+        mtk_radio_ext_call2(self, client, code, 0, req, NULL, NULL, NULL);
+        gbinder_local_request_unref(req);
+    }
+}
+
+static
+GBinderLocalReply*
+mtk_radio_ext_aidl_response(
+    GBinderLocalObject* obj,
+    GBinderRemoteRequest* req,
+    guint code,
+    guint flags,
+    int* status,
+    void* user_data)
+{
+    MtkRadioExt* self = THIS(user_data);
+    const char* iface = gbinder_remote_request_interface(req);
+    GBinderReader reader;
+    MtkAidlParcel parcel;
+    MtkAidlResponseInfo aidl_info;
+    RadioResponseInfo info;
+    gboolean ok;
+
+    gbinder_remote_request_init_reader(req, &reader);
+    mtk_radio_ext_dump_data(&reader);
+    mtk_radio_ext_aidl_parcel(&parcel, &reader);
+    ok = mtk_aidl_read_response_info(&parcel, &aidl_info);
+    DBG("%s> %s %u [%08x] error %d", self->slot, iface, code,
+        aidl_info.serial, aidl_info.error);
+
+    if (ok && aidl_info.type == RADIO_RESP_SOLICITED_ACK_EXP) {
+        mtk_radio_ext_aidl_ack(self, iface);
+    }
+
+    memset(&info, 0, sizeof(info));
+    info.type = aidl_info.type;
+    info.serial = aidl_info.serial;
+    info.error = aidl_info.error;
+
+    /* What follows RadioResponseInfo is read by nothing we send over AIDL */
+    mtk_radio_ext_complete(self, iface, code, ok ? &info : NULL, NULL,
+        status);
+    return NULL;
+}
+
+static
+void
+mtk_radio_ext_aidl_incoming_call(
+    MtkRadioExt* self,
+    MtkAidlParcel* args)
+{
+    MtkAidlIncomingCall call;
+
+    /* incomingCallIndication(int type, IncomingCallNotification notify) */
+    if (mtk_aidl_read_incoming_call(args, &call)) {
+        const guint code = MTK_AIDL_VOICE_REQ_SET_CALL_INDICATION;
+        GBinderClient* client = self->voice_client;
+        GBinderLocalRequest* req = gbinder_client_new_request2(client, code);
+        const guint serial = mtk_radio_ext_new_req_id();
+        GBinderWriter writer;
+
+        DBG("%s: IncomingCallNotification callId:%s number:%s type:%s"
+            " callMode:%s seqNo:%s", self->slot,
+            call.call_id ? call.call_id : "",
+            call.number ? call.number : "",
+            call.type ? call.type : "",
+            call.call_mode ? call.call_mode : "",
+            call.seq_no ? call.seq_no : "");
+
+        /* setCallIndication(serial, mode, callId, seqNumber, cause, id) */
+        gbinder_local_request_init_writer(req, &writer);
+        gbinder_writer_append_int32(&writer, serial);
+        gbinder_writer_append_int32(&writer,
+            IMS_ALLOW_INCOMING_CALL_INDICATION);
+        gbinder_writer_append_int32(&writer,
+            call.call_id ? atoi(call.call_id) : 0);
+        gbinder_writer_append_int32(&writer,
+            call.seq_no ? atoi(call.seq_no) : 0);
+        gbinder_writer_append_int32(&writer, -1); /* cause */
+        mtk_radio_ext_aidl_end(&writer);
+
+        mtk_radio_ext_call2(self, client, code, serial, req, NULL, NULL,
+            NULL);
+        gbinder_local_request_unref(req);
+        mtk_aidl_incoming_call_clear(&call);
     } else {
-        DBG("Failed to parse RadioResponseInfo %s %u", iface, code);
+        ofono_warn("%s: malformed IncomingCallNotification", self->slot);
+    }
+}
+
+static
+void
+mtk_radio_ext_aidl_call_info(
+    MtkRadioExt* self,
+    MtkAidlParcel* args)
+{
+    char** data = NULL;
+    MtkUtilCallInfo info;
+
+    /* callInfoIndication(int type, String[] info) */
+    if (mtk_aidl_read_string_array(args, &data) &&
+        mtk_util_parse_call_info(data, &info)) {
+        DBG("%s: callInfoIndication callId:%u msgType:%u callMode:%u"
+            " number:%s", self->slot, info.call_id, info.msg_type,
+            info.call_mode, info.number);
+        g_signal_emit(self, mtk_radio_ext_signals[SIGNAL_CALL_INFO], 0,
+            info.call_id, info.msg_type, info.call_mode, info.number);
+    } else {
+        DBG("%s: failed to parse callInfoIndication data", self->slot);
+    }
+    g_strfreev(data);
+}
+
+static
+void
+mtk_radio_ext_aidl_ims_reg_status(
+    MtkRadioExt* self,
+    MtkAidlParcel* args)
+{
+    MtkAidlImsRegStatus status;
+
+    /* imsRegStatusReport(int type, ImsRegStatusInfo report) */
+    if (mtk_aidl_read_ims_reg_status(args, &status)) {
+        DBG("%s: ImsRegStatusInfo report_type:%d account_id:%d"
+            " expire_time:%d error_code:%d uri:%s error_msg:%s",
+            self->slot, status.report_type, status.account_id,
+            status.expire_time, status.error_code,
+            status.uri ? status.uri : "",
+            status.error_msg ? status.error_msg : "");
+        g_signal_emit(self,
+            mtk_radio_ext_signals[SIGNAL_IMS_REG_STATUS_CHANGED], 0,
+            (guint)status.report_type);
+        mtk_aidl_ims_reg_status_clear(&status);
+    } else {
+        DBG("%s: failed to parse ImsRegStatusInfo", self->slot);
+    }
+}
+
+static
+void
+mtk_radio_ext_aidl_ims_registration_info(
+    MtkRadioExt* self,
+    MtkAidlParcel* args)
+{
+    gint32 state, capability;
+
+    /* imsRegistrationInfo(int type, int registerState, int capability) */
+    if (mtk_aidl_read_int32(args, &state) &&
+        mtk_aidl_read_int32(args, &capability)) {
+        DBG("%s: imsRegistrationInfo register state: %d, capability: %d",
+            self->slot, state, capability);
+        g_signal_emit(self,
+            mtk_radio_ext_signals[SIGNAL_IMS_REGISTRATION_INFO_CHANGED], 0,
+            state, capability);
+    } else {
+        DBG("%s: failed to parse imsRegistrationInfo", self->slot);
+    }
+}
+
+static
+void
+mtk_radio_ext_aidl_sms_status_report(
+    MtkRadioExt* self,
+    MtkAidlParcel* args)
+{
+    const guint8* pdu;
+    guint len;
+
+    /* newSmsStatusReportEx(int type, byte[] pdu) */
+    if (mtk_aidl_read_byte_array(args, &pdu, &len) && len) {
+        g_signal_emit(self, mtk_radio_ext_signals[SIGNAL_SMS_STATUS_REPORT],
+            0, pdu, len);
+    } else {
+        DBG("%s: failed to parse newSmsStatusReportEx", self->slot);
+    }
+}
+
+/* Indications that only go to the log, all of them a few ints */
+static
+void
+mtk_radio_ext_aidl_log_ints(
+    MtkRadioExt* self,
+    const char* name,
+    MtkAidlParcel* args)
+{
+    GString* buf = g_string_new(NULL);
+    gint32 value;
+    guint i;
+
+    for (i = 0; i < 6 && mtk_aidl_read_int32(args, &value); i++) {
+        g_string_append_printf(buf, " %d", value);
+    }
+    DBG("%s: %s%s", self->slot, name, buf->str);
+    g_string_free(buf, TRUE);
+}
+
+static
+void
+mtk_radio_ext_aidl_ims_reg_info_ind(
+    MtkRadioExt* self,
+    MtkAidlParcel* args)
+{
+    gint32* info = NULL;
+    guint count = 0;
+
+    /* imsRegInfoInd(int type, int[] info) */
+    if (mtk_aidl_read_int32_array(args, &info, &count) && count >= 7) {
+        DBG("%s: imsRegInfoInd reg state: %d, reg type: %d, ext info: %d,"
+            " dereg cause: %d, ims retry: %d, rat: %d, sip uri type: %d",
+            self->slot, info[0], info[1], info[2], info[3], info[4],
+            info[5], info[6]);
+    } else {
+        DBG("%s: failed to parse imsRegInfoInd", self->slot);
+    }
+    g_free(info);
+}
+
+static
+GBinderLocalReply*
+mtk_radio_ext_aidl_indication(
+    GBinderLocalObject* obj,
+    GBinderRemoteRequest* req,
+    guint code,
+    guint flags,
+    int* status,
+    void* user_data)
+{
+    MtkRadioExt* self = THIS(user_data);
+    const char* iface = gbinder_remote_request_interface(req);
+    GBinderReader reader;
+    MtkAidlParcel args;
+    gint32 type;
+
+    gbinder_remote_request_init_reader(req, &reader);
+    mtk_radio_ext_dump_data(&reader);
+    mtk_radio_ext_aidl_parcel(&args, &reader);
+
+    /* Every indication starts with its RadioIndicationType */
+    if (!mtk_aidl_read_int32(&args, &type)) {
+        DBG("%s: failed to decode indication %s %u", self->slot, iface, code);
+        *status = GBINDER_STATUS_FAILED;
+        return NULL;
+    }
+
+    g_object_ref(self);
+    if (!g_strcmp0(iface, MTK_AIDL_IMS_INDICATION)) {
+        switch (code) {
+        case MTK_AIDL_IMS_IND_CALL_INFO_INDICATION:
+            mtk_radio_ext_aidl_call_info(self, &args);
+            break;
+        case MTK_AIDL_IMS_IND_IMS_REG_STATUS_REPORT:
+            mtk_radio_ext_aidl_ims_reg_status(self, &args);
+            break;
+        case MTK_AIDL_IMS_IND_IMS_REGISTRATION_INFO:
+            mtk_radio_ext_aidl_ims_registration_info(self, &args);
+            break;
+        case MTK_AIDL_IMS_IND_NEW_SMS_STATUS_REPORT_EX:
+            mtk_radio_ext_aidl_sms_status_report(self, &args);
+            break;
+        case MTK_AIDL_IMS_IND_IMS_REG_INFO_IND:
+            mtk_radio_ext_aidl_ims_reg_info_ind(self, &args);
+            break;
+        case MTK_AIDL_IMS_IND_IMS_BEARER_INIT:
+            mtk_radio_ext_aidl_log_ints(self, "imsBearerInit", &args);
+            break;
+        case MTK_AIDL_IMS_IND_SEND_VOPS_INDICATION:
+            mtk_radio_ext_aidl_log_ints(self, "sendVopsIndication vops",
+                &args);
+            break;
+        case MTK_AIDL_IMS_IND_ON_VOLTE_SUBSCRIPTION:
+            /* 1 is a VoLTE card, 2 one without */
+            mtk_radio_ext_aidl_log_ints(self, "onVolteSubscription", &args);
+            break;
+        case MTK_AIDL_IMS_IND_CALL_RAT_INDICATION:
+            mtk_radio_ext_aidl_log_ints(self, "callRatIndication domain, rat",
+                &args);
+            break;
+        case MTK_AIDL_IMS_IND_IMS_CFG_FEATURE_CHANGED:
+            mtk_radio_ext_aidl_log_ints(self,
+                "imsCfgFeatureChanged phone, feature, value", &args);
+            break;
+        case MTK_AIDL_IMS_IND_IMS_CFG_CONFIG_LOADED:
+            mtk_radio_ext_aidl_log_ints(self, "imsCfgConfigLoaded", &args);
+            break;
+        default:
+            DBG("%s: unhandled IMS indication %u", self->slot, code);
+            break;
+        }
+    } else if (!g_strcmp0(iface, MTK_AIDL_VOICE_INDICATION)) {
+        if (code == MTK_AIDL_VOICE_IND_INCOMING_CALL_INDICATION) {
+            mtk_radio_ext_aidl_incoming_call(self, &args);
+        } else {
+            DBG("%s: unhandled voice indication %u", self->slot, code);
+        }
+    } else if (g_strcmp0(iface, MTK_AIDL_ATCI_INDICATION)) {
+        /* ATCI indications aren't of interest, anything else is a surprise */
+        DBG("%s: unexpected indication %s %u", self->slot, iface, code);
         *status = GBINDER_STATUS_FAILED;
     }
 
+    if (type == RADIO_IND_ACK_EXP) {
+        mtk_radio_ext_aidl_ack(self, iface);
+    }
+    g_object_unref(self);
+    return NULL;
+}
+
+static
+GBinderLocalReply*
+mtk_radio_ext_aidl_atci_response(
+    GBinderLocalObject* obj,
+    GBinderRemoteRequest* req,
+    guint code,
+    guint flags,
+    int* status,
+    void* user_data)
+{
+    MtkRadioExt* self = THIS(user_data);
+    GBinderReader reader;
+    MtkAidlParcel args;
+    MtkAidlResponseInfo info;
+    const guint8* bytes = NULL;
+    guint len = 0;
+
+    /* sendAtciResponse(RadioResponseInfo info, byte[] data) */
+    gbinder_remote_request_init_reader(req, &reader);
+    mtk_radio_ext_aidl_parcel(&args, &reader);
+    if (code != MTK_AIDL_ATCI_RESP_SEND_ATCI_RESPONSE ||
+        !mtk_aidl_read_response_info(&args, &info) ||
+        !mtk_aidl_read_byte_array(&args, &bytes, &len)) {
+        DBG("%s: failed to parse sendAtciResponse", self->slot);
+        *status = GBINDER_STATUS_FAILED;
+        return NULL;
+    }
+
+    if (info.type == RADIO_RESP_SOLICITED_ACK_EXP) {
+        mtk_radio_ext_aidl_ack(self, MTK_AIDL_ATCI_RESPONSE);
+    }
+    if (!dbus_ext_handle_atci_response(self->dbus, info.serial,
+        info.error == RADIO_ERROR_NONE, bytes, len)) {
+        DBG("Failed to handle ATCI response through D-Bus extension");
+        *status = GBINDER_STATUS_FAILED;
+    }
     return NULL;
 }
 
@@ -1241,7 +1755,7 @@ mtk_radio_ext_request_destroy(
     if (req->timeout_id) {
         g_source_remove(req->timeout_id);
     }
-    gbinder_client_cancel(req->radio->client, req->tx);
+    gbinder_client_cancel(req->client, req->tx);
     req->free(req);
 }
 
@@ -1259,6 +1773,7 @@ mtk_radio_ext_request_alloc(
     MtkRadioExtRequest* req = g_malloc0(size);
 
     req->radio = self;
+    req->client = self->client;
     req->response_code = resp;
     req->handle_response = handler;
     req->fail = fail;
@@ -1336,14 +1851,26 @@ mtk_radio_ext_submit_request(
     gint32 serial,
     GBinderLocalRequest* args)
 {
-    return (request->tx = mtk_radio_ext_call(request->radio,
-        code, serial, args, mtk_radio_ext_request_sent, NULL, request));
+    return (request->tx = mtk_radio_ext_call2(request->radio,
+        request->client, code, serial, args, mtk_radio_ext_request_sent,
+        NULL, request));
+}
+
+/* Over AIDL some requests go to IMtkRadioExVoice, the rest to the IMS one */
+static
+GBinderClient*
+mtk_radio_ext_client(
+    MtkRadioExt* self,
+    gboolean voice)
+{
+    return (voice && self->aidl) ? self->voice_client : self->client;
 }
 
 static
 guint
 mtk_radio_ext_result_request_submit(
     MtkRadioExt* self,
+    gboolean voice,
     gint32 req_code,
     gint32 resp_code,
     MtkRadioExtArgWriteFunc write_args,
@@ -1360,7 +1887,8 @@ mtk_radio_ext_result_request_submit(
                 complete, destroy, user_data);
         const guint req_id = req->base.id;
 
-        args = gbinder_client_new_request2(self->client, req_code);
+        req->base.client = mtk_radio_ext_client(self, voice);
+        args = gbinder_client_new_request2(req->base.client, req_code);
         gbinder_local_request_init_writer(args, &writer);
         gbinder_writer_append_int32(&writer, req_id);
         if (write_args) {
@@ -1369,6 +1897,9 @@ mtk_radio_ext_result_request_submit(
             va_start(va, user_data);
             write_args(&writer, va);
             va_end(va);
+        }
+        if (self->aidl) {
+            mtk_radio_ext_aidl_end(&writer);
         }
 
         /* Submit the request */
@@ -1407,6 +1938,9 @@ mtk_radio_ext_send_untracked(
         va_start(va, write_args);
         write_args(&writer, va);
         va_end(va);
+        if (self->aidl) {
+            mtk_radio_ext_aidl_end(&writer);
+        }
         mtk_radio_ext_call(self, req_code, serial, args, NULL, NULL, NULL);
         gbinder_local_request_unref(args);
     }
@@ -1419,17 +1953,37 @@ mtk_radio_ext_dispatch_at_command(
     guint32 serial,
     const char* command)
 {
-    const guint code = MTK_RADIO_REQ_SEND_ATCI_REQUEST;
+    /* Over AIDL it is IMtkRadioExModem that takes AT commands */
+    GBinderClient* client = self->aidl ? self->modem_client : self->client;
+    const guint code = self->aidl ? MTK_AIDL_MODEM_REQ_SEND_ATCI_REQUEST :
+        MTK_RADIO_REQ_SEND_ATCI_REQUEST;
+    const gsize len = strlen(command);
     GBinderLocalRequest* req;
     GBinderWriter writer;
     int status;
 
-    req = gbinder_client_new_request2(self->client, code);
+    if (!client) {
+        DBG("No AT command channel");
+        return FALSE;
+    }
+
+    /* A byte[] takes an int32 length */
+    if (len > G_MAXINT32) {
+        return FALSE;
+    }
+
+    req = gbinder_client_new_request2(client, code);
     gbinder_local_request_init_writer(req, &writer);
     gbinder_writer_append_int32(&writer, serial);
-    gbinder_writer_append_hidl_vec(&writer, command, strlen(command), 1);
+    if (self->aidl) {
+        gbinder_writer_append_byte_array(&writer, command, (gint32)len);
+        mtk_radio_ext_aidl_end(&writer);
+    } else {
+        gbinder_writer_append_hidl_vec(&writer, command, strlen(command), 1);
+    }
 
-    status = gbinder_client_transact_sync_oneway(self->client, code, req);
+    mtk_radio_ext_log_req(self, client, code, serial);
+    status = gbinder_client_transact_sync_oneway(client, code, req);
     if (status != GBINDER_STATUS_OK) {
         DBG("Failed to send AT command %d", status);
     }
@@ -1471,7 +2025,7 @@ mtk_radio_ext_create(
     gbinder_writer_append_local_object(&ims_writer, self->ims_response);
     gbinder_writer_append_local_object(&ims_writer, self->ims_indication);
 
-    mtk_radio_ext_log_req(self, ims_code, 0 /*serial*/);
+    mtk_radio_ext_log_req(self, self->client, ims_code, 0 /*serial*/);
     mtk_radio_ext_dump_request(ims_req);
     gbinder_remote_reply_unref(gbinder_client_transact_sync_reply(self->client,
         ims_code, ims_req, &status));
@@ -1490,7 +2044,7 @@ mtk_radio_ext_create(
     gbinder_writer_append_local_object(&mtk_writer, self->mtk_response);
     gbinder_writer_append_local_object(&mtk_writer, self->mtk_indication);
 
-    mtk_radio_ext_log_req(self, mtk_code, 0 /*serial*/);
+    mtk_radio_ext_log_req(self, self->client, mtk_code, 0 /*serial*/);
     mtk_radio_ext_dump_request(mtk_req);
     gbinder_remote_reply_unref(gbinder_client_transact_sync_reply(self->client,
         mtk_code, mtk_req, &status));
@@ -1504,7 +2058,7 @@ mtk_radio_ext_create(
     gbinder_writer_append_local_object(&atci_writer, self->atci_response);
     gbinder_writer_append_local_object(&atci_writer, self->atci_indication);
 
-    mtk_radio_ext_log_req(self, atci_code, 0 /*serial*/);
+    mtk_radio_ext_log_req(self, self->client, atci_code, 0 /*serial*/);
     mtk_radio_ext_dump_request(atci_req);
     gbinder_remote_reply_unref(gbinder_client_transact_sync_reply(self->client,
         atci_code, atci_req, &status));
@@ -1606,6 +2160,164 @@ mtk_radio_ext_new(
     return self;
 }
 
+/* An AIDL callback object; the vendor's services take vintf-stable ones */
+static
+GBinderLocalObject*
+mtk_radio_ext_aidl_object(
+    MtkRadioExt* self,
+    GBinderServiceManager* sm,
+    const char* iface,
+    GBinderLocalTransactFunc handler)
+{
+    GBinderLocalObject* obj = gbinder_servicemanager_new_local_object(sm,
+        iface, handler, self);
+
+    gbinder_local_object_set_stability(obj, GBINDER_STABILITY_VINTF);
+    return obj;
+}
+
+/* setResponseFunctions* over AIDL: a response and an indication object */
+static
+int
+mtk_radio_ext_aidl_set_callbacks(
+    MtkRadioExt* self,
+    GBinderClient* client,
+    gint32 code,
+    GBinderLocalObject* response,
+    GBinderLocalObject* indication)
+{
+    GBinderLocalRequest* req = gbinder_client_new_request2(client, code);
+    GBinderWriter writer;
+    int status = 0;
+
+    gbinder_local_request_init_writer(req, &writer);
+    gbinder_writer_append_local_object(&writer, response);
+    gbinder_writer_append_local_object(&writer, indication);
+    mtk_radio_ext_log_req(self, client, code, 0 /*serial*/);
+    mtk_radio_ext_dump_request(req);
+    gbinder_remote_reply_unref(gbinder_client_transact_sync_reply(client,
+        code, req, &status));
+    gbinder_local_request_unref(req);
+    return status;
+}
+
+static
+MtkRadioExt*
+mtk_radio_ext_create_aidl(
+    GBinderServiceManager* sm,
+    GBinderRemoteObject* ims,
+    GBinderRemoteObject* voice,
+    GBinderRemoteObject* modem,
+    const char* slot)
+{
+    MtkRadioExt* self = g_object_new(THIS_TYPE, NULL);
+    const gint32 report_code = MTK_AIDL_IMS_REQ_SET_IMS_REGISTRATION_REPORT;
+    const guint serial = mtk_radio_ext_new_req_id();
+    GBinderLocalRequest* req;
+    GBinderWriter writer;
+    int status;
+
+    self->aidl = TRUE;
+    self->slot = g_strdup(slot);
+    self->client = gbinder_client_new(ims, MTK_AIDL_IMS);
+    self->voice_client = gbinder_client_new(voice, MTK_AIDL_VOICE);
+
+    /* IMtkRadioExIms:setResponseFunctionsMtk */
+    self->ims_response = mtk_radio_ext_aidl_object(self, sm,
+        MTK_AIDL_IMS_RESPONSE, mtk_radio_ext_aidl_response);
+    self->ims_indication = mtk_radio_ext_aidl_object(self, sm,
+        MTK_AIDL_IMS_INDICATION, mtk_radio_ext_aidl_indication);
+    status = mtk_radio_ext_aidl_set_callbacks(self, self->client,
+        MTK_AIDL_IMS_REQ_SET_RESPONSE_FUNCTIONS_MTK,
+        self->ims_response, self->ims_indication);
+    DBG("%s: IMtkRadioExIms setResponseFunctionsMtk status %d", slot, status);
+
+    /* IMtkRadioExVoice:setResponseFunctionsMtkIms, as the IMS client */
+    self->mtk_response = mtk_radio_ext_aidl_object(self, sm,
+        MTK_AIDL_VOICE_RESPONSE, mtk_radio_ext_aidl_response);
+    self->mtk_indication = mtk_radio_ext_aidl_object(self, sm,
+        MTK_AIDL_VOICE_INDICATION, mtk_radio_ext_aidl_indication);
+    status = mtk_radio_ext_aidl_set_callbacks(self, self->voice_client,
+        MTK_AIDL_VOICE_REQ_SET_RESPONSE_FUNCTIONS_MTK_IMS,
+        self->mtk_response, self->mtk_indication);
+    DBG("%s: IMtkRadioExVoice setResponseFunctionsMtkIms status %d", slot,
+        status);
+
+    /* IMtkRadioExModem:setResponseFunctionsForAtci, for AT commands */
+    if (modem) {
+        self->modem_client = gbinder_client_new(modem, MTK_AIDL_MODEM);
+        self->atci_response = mtk_radio_ext_aidl_object(self, sm,
+            MTK_AIDL_ATCI_RESPONSE, mtk_radio_ext_aidl_atci_response);
+        self->atci_indication = mtk_radio_ext_aidl_object(self, sm,
+            MTK_AIDL_ATCI_INDICATION, mtk_radio_ext_aidl_indication);
+        status = mtk_radio_ext_aidl_set_callbacks(self, self->modem_client,
+            MTK_AIDL_MODEM_REQ_SET_RESPONSE_FUNCTIONS_FOR_ATCI,
+            self->atci_response, self->atci_indication);
+        DBG("%s: IMtkRadioExModem setResponseFunctionsForAtci status %d",
+            slot, status);
+    }
+
+    /*
+     * Registration reports, which MediaTek's IMS service asks for once
+     * it has registered its callbacks. Nothing waits for the answer.
+     */
+    req = gbinder_client_new_request2(self->client, report_code);
+    gbinder_local_request_init_writer(req, &writer);
+    gbinder_writer_append_int32(&writer, serial);
+    mtk_radio_ext_aidl_end(&writer);
+    mtk_radio_ext_call(self, report_code, serial, req, NULL, NULL, NULL);
+    gbinder_local_request_unref(req);
+
+    self->dbus = dbus_ext_new(self, slot, mtk_radio_ext_dispatch_at_command);
+    if (!self->dbus) {
+        DBG("Failed to initialize D-Bus extension for slot %s", slot);
+    }
+    return self;
+}
+
+/*
+ * Over AIDL. The services are at <iface>/<instance> (slotN), while slot
+ * (imsSlotN) names the extension, as it does over HIDL.
+ */
+MtkRadioExt*
+mtk_radio_ext_new_aidl(
+    const char* dev,
+    const char* slot,
+    const char* instance)
+{
+    MtkRadioExt* self = NULL;
+    GBinderServiceManager* sm = gbinder_servicemanager_new(dev);
+
+    if (sm) {
+        char* ims_name = g_strconcat(MTK_AIDL_IMS, "/", instance, NULL);
+        char* voice_name = g_strconcat(MTK_AIDL_VOICE, "/", instance, NULL);
+        char* modem_name = g_strconcat(MTK_AIDL_MODEM, "/", instance, NULL);
+        GBinderRemoteObject* ims = /* autoreleased */
+            gbinder_servicemanager_get_service_sync(sm, ims_name, NULL);
+        GBinderRemoteObject* voice = ims ? /* autoreleased */
+            gbinder_servicemanager_get_service_sync(sm, voice_name, NULL) :
+            NULL;
+        GBinderRemoteObject* modem = voice ? /* autoreleased */
+            gbinder_servicemanager_get_service_sync(sm, modem_name, NULL) :
+            NULL;
+
+        if (ims && voice) {
+            DBG("Connected to %s and %s%s", ims_name, voice_name,
+                modem ? ", with AT commands" : "");
+            self = mtk_radio_ext_create_aidl(sm, ims, voice, modem, slot);
+        } else {
+            DBG("Failed to connect to %s", ims ? voice_name : ims_name);
+        }
+
+        g_free(ims_name);
+        g_free(voice_name);
+        g_free(modem_name);
+        gbinder_servicemanager_unref(sm);
+    }
+
+    return self;
+}
+
 MtkRadioExt*
 mtk_radio_ext_ref(
     MtkRadioExt* self)
@@ -1644,15 +2356,37 @@ mtk_radio_ext_set_enabled_args(
     gbinder_writer_append_bool(args, va_arg(va, gboolean));
 }
 
+static
+void
+mtk_radio_ext_set_ims_cfg_args(
+    GBinderWriter* args,
+    va_list va);
+
+/*
+ * AIDL has no setImsEnable: MediaTek's IMS service switches IMS with
+ * setImscfg instead, whose last flag is IMS itself (triggerSendCfg and
+ * triggerSendCfgForDisableIms in ImsConfigUtils), and these modems set it up
+ * on their own from there (ro.vendor.md_auto_setup_ims). VoWiFi is only
+ * asked for where there is a Wi-Fi interface to offer it over.
+ */
 guint
 mtk_radio_ext_set_enabled(
     MtkRadioExt* self,
     gboolean enabled,
+    gboolean vowifi,
     MtkRadioExtResultFunc complete,
     GDestroyNotify destroy,
     void* user_data)
 {
-    return mtk_radio_ext_result_request_submit(self,
+    if (MTK_AIDL(self)) {
+        return mtk_radio_ext_result_request_submit(self, FALSE,
+            MTK_AIDL_IMS_REQ_SET_IMS_CFG,
+            MTK_AIDL_IMS_RESP_SET_IMS_CFG,
+            mtk_radio_ext_set_ims_cfg_args,
+            complete, destroy, user_data,
+            enabled, FALSE, enabled && vowifi, FALSE, enabled, enabled);
+    }
+    return mtk_radio_ext_result_request_submit(self, FALSE,
         MTK_RADIO_REQ_SET_IMS_ENABLED,
         IMS_RADIO_RESP_SET_IMS_ENABLED,
         mtk_radio_ext_set_enabled_args,
@@ -1687,8 +2421,12 @@ mtk_radio_ext_set_ims_cfg_feature_value(
     GDestroyNotify destroy,
     void* user_data)
 {
-    return mtk_radio_ext_result_request_submit(self,
+    const gboolean aidl = MTK_AIDL(self);
+
+    return mtk_radio_ext_result_request_submit(self, FALSE,
+        aidl ? MTK_AIDL_IMS_REQ_SET_IMS_CFG_FEATURE_VALUE :
         MTK_RADIO_REQ_SET_IMS_CFG_FEATURE_VALUE,
+        aidl ? MTK_AIDL_IMS_RESP_SET_IMS_CFG_FEATURE_VALUE :
         IMS_RADIO_RESP_SET_IMS_CFG_FEATURE_VALUE,
         mtk_radio_ext_set_ims_cfg_feature_value_args,
         complete, destroy, user_data,
@@ -1740,9 +2478,11 @@ mtk_radio_ext_set_ims_cfg(
     GDestroyNotify destroy,
     void* user_data)
 {
-    return mtk_radio_ext_result_request_submit(self,
-        MTK_RADIO_REQ_SET_IMS_CFG,
-        IMS_RADIO_RESP_SET_IMS_CFG,
+    const gboolean aidl = MTK_AIDL(self);
+
+    return mtk_radio_ext_result_request_submit(self, FALSE,
+        aidl ? MTK_AIDL_IMS_REQ_SET_IMS_CFG : MTK_RADIO_REQ_SET_IMS_CFG,
+        aidl ? MTK_AIDL_IMS_RESP_SET_IMS_CFG : IMS_RADIO_RESP_SET_IMS_CFG,
         mtk_radio_ext_set_ims_cfg_args,
         complete, destroy, user_data,
         volte_enable, vilte_enable, vowifi_enable,
@@ -1763,6 +2503,20 @@ mtk_radio_ext_set_wifi_enabled_args(
     gbinder_writer_append_int32(args, va_arg(va, guint32));
 }
 
+static
+void
+mtk_radio_ext_aidl_set_wifi_enabled_args(
+    GBinderWriter* args,
+    va_list va)
+{
+    // ifname
+    gbinder_writer_append_string16(args, va_arg(va, char*));
+    // isWifiEnabled
+    gbinder_writer_append_int32(args, va_arg(va, guint32));
+    // isFlightModeOn
+    gbinder_writer_append_int32(args, va_arg(va, guint32));
+}
+
 void
 mtk_radio_ext_set_wifi_enabled(
     MtkRadioExt* self,
@@ -1770,10 +2524,19 @@ mtk_radio_ext_set_wifi_enabled(
     guint32 is_wifi_enabled,
     guint32 is_flight_mode_on)
 {
-    /* sendWifiEnabledResponse is in IMtkRadioExResponse, which we don't need */
-    mtk_radio_ext_send_untracked(self, MTK_RADIO_REQ_SET_WIFI_ENABLED,
-        mtk_radio_ext_set_wifi_enabled_args,
-        ifname, is_wifi_enabled, is_flight_mode_on);
+    /*
+     * sendWifiEnabledResponse is in IMtkRadioExResponse, which we don't need;
+     * over AIDL it goes to IMwiRadioResponse, which we don't register.
+     */
+    if (MTK_AIDL(self)) {
+        mtk_radio_ext_send_untracked(self, MTK_AIDL_IMS_REQ_SET_WIFI_ENABLED,
+            mtk_radio_ext_aidl_set_wifi_enabled_args,
+            ifname, is_wifi_enabled, is_flight_mode_on);
+    } else {
+        mtk_radio_ext_send_untracked(self, MTK_RADIO_REQ_SET_WIFI_ENABLED,
+            mtk_radio_ext_set_wifi_enabled_args,
+            ifname, is_wifi_enabled, is_flight_mode_on);
+    }
 }
 
 static
@@ -1807,7 +2570,12 @@ mtk_radio_ext_set_wifi_ip_address_args(
         data[0], data[1], data[3], data[5], data[7], data[8]);
 
     // data <ipv4Addr, ipv6Addr, ipv4PrefixLen, ipv6PrefixLen, ipv4Gateway, ipv6Gateway, dnsCount, dnsServers>
-    gbinder_writer_append_hidl_string_vec(args, data, count);
+    if (va_arg(va, gboolean)) {
+        /* AIDL: a String[] */
+        mtk_radio_ext_aidl_append_strings(args, data, count);
+    } else {
+        gbinder_writer_append_hidl_string_vec(args, data, count);
+    }
 }
 
 void
@@ -1827,10 +2595,12 @@ mtk_radio_ext_set_wifi_ip_address(
     snprintf(dns_count_str, sizeof(dns_count_str), "%u", dns_count);
 
     /* sendWifiIpAddressResponse is in IMtkRadioExResponse, likewise */
-    mtk_radio_ext_send_untracked(self, MTK_RADIO_REQ_SET_WIFI_IP_ADDRESS,
+    mtk_radio_ext_send_untracked(self, MTK_AIDL(self) ?
+        MTK_AIDL_IMS_REQ_SET_WIFI_IP_ADDRESS :
+        MTK_RADIO_REQ_SET_WIFI_IP_ADDRESS,
         mtk_radio_ext_set_wifi_ip_address_args,
         iface, ipv4_addr, ipv4_prefix_len_str,
-        ipv4_gateway, dns_count_str, dns_servers);
+        ipv4_gateway, dns_count_str, dns_servers, MTK_AIDL(self));
 }
 
 static
@@ -1848,9 +2618,11 @@ mtk_radio_ext_hangup_all(
     GDestroyNotify destroy,
     void* user_data)
 {
-    return mtk_radio_ext_result_request_submit(self,
-        MTK_RADIO_REQ_HANGUP_ALL,
-        IMS_RADIO_RESP_HANGUP_ALL,
+    const gboolean aidl = MTK_AIDL(self);
+
+    return mtk_radio_ext_result_request_submit(self, TRUE,
+        aidl ? MTK_AIDL_VOICE_REQ_HANGUP_ALL : MTK_RADIO_REQ_HANGUP_ALL,
+        aidl ? MTK_AIDL_VOICE_RESP_HANGUP_ALL : IMS_RADIO_RESP_HANGUP_ALL,
         mtk_radio_ext_hangup_all_args,
         complete, destroy, user_data);
 }
@@ -1865,6 +2637,11 @@ mtk_radio_ext_send_ims_sms_ex(
     GDestroyNotify destroy,
     void* user_data)
 {
+    if (MTK_AIDL(self)) {
+        /* IMS SMS over AIDL has never been seen to complete, so not yet */
+        DBG("%s: no IMS SMS over AIDL", self->slot);
+        return 0;
+    }
     if (G_LIKELY(self)) {
         const guint code = MTK_RADIO_REQ_SEND_IMS_SMS_EX;
         const guint resp_code = IMS_RADIO_RESP_SEND_IMS_SMS_EX;
@@ -1923,7 +2700,8 @@ mtk_radio_ext_ack_sms_status_report(
     gboolean ok)
 {
     /* acknowledgeLastIncomingGsmSmsEx(serial, success, cause) */
-    mtk_radio_ext_send_untracked(self,
+    mtk_radio_ext_send_untracked(self, MTK_AIDL(self) ?
+        MTK_AIDL_IMS_REQ_ACKNOWLEDGE_LAST_INCOMING_GSM_SMS_EX :
         MTK_RADIO_REQ_ACKNOWLEDGE_LAST_INCOMING_GSM_SMS_EX,
         mtk_radio_ext_ack_sms_args, ok, ok ? RADIO_SMS_ACK_FAIL_NONE :
         RADIO_SMS_ACK_FAIL_UNSPECIFIED_ERROR);
@@ -1993,6 +2771,8 @@ mtk_radio_ext_finalize(
     gbinder_local_object_drop(self->atci_response);
     gbinder_local_object_drop(self->atci_indication);
     gbinder_client_unref(self->client);
+    gbinder_client_unref(self->voice_client);
+    gbinder_client_unref(self->modem_client);
     gutil_idle_pool_destroy(self->pool);
     g_free(self->slot);
     G_OBJECT_CLASS(PARENT_CLASS)->finalize(object);

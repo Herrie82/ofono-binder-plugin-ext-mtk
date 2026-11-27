@@ -93,6 +93,9 @@ test_register(void)
     g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
     g_assert_cmpint(test_radio.cfg_feature, == ,1);
     g_assert_cmpint(test_radio.wifi_enabled, == ,0);
+    /* No Wi-Fi interface, so no VoWiFi */
+    g_assert(test_radio.last_enabled);
+    g_assert(!test_radio.last_vowifi);
     g_assert_cmpint(test_nm_initialized, == ,0);
     test_radio_complete(RADIO_ERROR_NONE, 0);
     g_assert_cmpint(completed, == ,1);
@@ -145,6 +148,8 @@ test_network_manager(void)
     g_assert_cmpint(test_nm_freed, == ,1);
     g_assert_cmpint(test_radio.cfg_feature, == ,2);
     g_assert_cmpint(test_radio.wifi_enabled, == ,1);
+    g_assert(test_radio.last_enabled);
+    g_assert(test_radio.last_vowifi);
 
     g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
     test_radio_complete(RADIO_ERROR_NONE, 0);
@@ -153,6 +158,7 @@ test_network_manager(void)
 
     /* Nothing to watch when IMS is being turned off */
     g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_OFF));
+    g_assert(!test_radio.last_enabled);
     test_radio_complete(RADIO_ERROR_NONE, 0);
     g_assert_cmpint(test_nm_initialized, == ,2);
     g_assert_cmpint(test_nm_freed, == ,3);

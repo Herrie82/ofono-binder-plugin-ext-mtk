@@ -453,6 +453,88 @@ typedef struct atci_response_info {
     guint32 error RADIO_ALIGNED(4);
 } AtciResponseInfo;
 
+/*
+ * The stable AIDL form of the same service, which a vendor from Android 14
+ * on may offer instead (the BraX3's MT6835 does, and nothing on hwbinder).
+ * It is split into one interface per area, each at <name>/slotN on
+ * /dev/binder. The transaction codes are those of the vendor's own Java
+ * stubs (vendor.mediatek.hardware.mtkradioex.*, version 1), from the
+ * BraX3's mediatek-telephony-common.jar. Every request ends with an int
+ * that MediaTek's own IMS service always sets to 1.
+ */
+#define MTK_AIDL_IFACE(x)        "vendor.mediatek.hardware.mtkradioex." x
+#define MTK_AIDL_IMS             MTK_AIDL_IFACE("ims.IMtkRadioExIms")
+#define MTK_AIDL_IMS_RESPONSE    MTK_AIDL_IFACE("ims.IMtkRadioExImsResponse")
+#define MTK_AIDL_IMS_INDICATION  MTK_AIDL_IFACE("ims.IMtkRadioExImsIndication")
+#define MTK_AIDL_VOICE           MTK_AIDL_IFACE("voice.IMtkRadioExVoice")
+#define MTK_AIDL_VOICE_RESPONSE  MTK_AIDL_IFACE("voice.IMtkRadioExVoiceResponse")
+#define MTK_AIDL_VOICE_INDICATION MTK_AIDL_IFACE("voice.IMtkRadioExVoiceIndication")
+#define MTK_AIDL_MODEM           MTK_AIDL_IFACE("modem.IMtkRadioExModem")
+#define MTK_AIDL_ATCI_RESPONSE   MTK_AIDL_IFACE("atci.IAtciResponse")
+#define MTK_AIDL_ATCI_INDICATION MTK_AIDL_IFACE("atci.IAtciIndication")
+
+#define MTK_AIDL_CLIENT_ID (1)
+
+/* IMtkRadioExIms */
+enum mtk_aidl_ims_req {
+    MTK_AIDL_IMS_REQ_ACKNOWLEDGE_LAST_INCOMING_GSM_SMS_EX = 4,
+    MTK_AIDL_IMS_REQ_SET_IMS_REGISTRATION_REPORT = 12,
+    MTK_AIDL_IMS_REQ_SET_IMS_CFG_FEATURE_VALUE = 39,
+    MTK_AIDL_IMS_REQ_SET_IMS_CFG = 41,
+    MTK_AIDL_IMS_REQ_SET_WIFI_ENABLED = 53,
+    MTK_AIDL_IMS_REQ_SET_WIFI_IP_ADDRESS = 54,
+    MTK_AIDL_IMS_REQ_RESPONSE_ACKNOWLEDGEMENT_MTK = 57,
+    MTK_AIDL_IMS_REQ_SET_RESPONSE_FUNCTIONS_MTK = 58
+};
+
+/* IMtkRadioExImsResponse */
+enum mtk_aidl_ims_resp {
+    MTK_AIDL_IMS_RESP_SET_IMS_REGISTRATION_REPORT = 11,
+    MTK_AIDL_IMS_RESP_SET_IMS_CFG = 35,
+    MTK_AIDL_IMS_RESP_SET_IMS_CFG_FEATURE_VALUE = 37
+};
+
+/* IMtkRadioExImsIndication */
+enum mtk_aidl_ims_ind {
+    MTK_AIDL_IMS_IND_IMS_BEARER_INIT = 2,
+    MTK_AIDL_IMS_IND_NEW_SMS_STATUS_REPORT_EX = 5,
+    MTK_AIDL_IMS_IND_SEND_VOPS_INDICATION = 12,
+    MTK_AIDL_IMS_IND_IMS_REGISTRATION_INFO = 14,
+    MTK_AIDL_IMS_IND_IMS_REG_STATUS_REPORT = 17,
+    MTK_AIDL_IMS_IND_IMS_REG_INFO_IND = 18,
+    MTK_AIDL_IMS_IND_ON_VOLTE_SUBSCRIPTION = 24,
+    MTK_AIDL_IMS_IND_CALL_INFO_INDICATION = 29,
+    MTK_AIDL_IMS_IND_CALL_RAT_INDICATION = 41,
+    MTK_AIDL_IMS_IND_IMS_CFG_FEATURE_CHANGED = 44,
+    MTK_AIDL_IMS_IND_IMS_CFG_CONFIG_LOADED = 45
+};
+
+/* IMtkRadioExVoice and its response and indication */
+enum mtk_aidl_voice_req {
+    MTK_AIDL_VOICE_REQ_HANGUP_ALL = 1,
+    MTK_AIDL_VOICE_REQ_SET_CALL_INDICATION = 12,
+    MTK_AIDL_VOICE_REQ_RESPONSE_ACKNOWLEDGEMENT_MTK = 25,
+    MTK_AIDL_VOICE_REQ_SET_RESPONSE_FUNCTIONS_MTK_IMS = 27
+};
+
+enum mtk_aidl_voice_resp {
+    MTK_AIDL_VOICE_RESP_HANGUP_ALL = 1,
+    MTK_AIDL_VOICE_RESP_SET_CALL_INDICATION = 11
+};
+
+enum mtk_aidl_voice_ind {
+    MTK_AIDL_VOICE_IND_INCOMING_CALL_INDICATION = 8
+};
+
+/* IMtkRadioExModem, and IAtciResponse.sendAtciResponse */
+enum mtk_aidl_modem_req {
+    MTK_AIDL_MODEM_REQ_SEND_ATCI_REQUEST = 8,
+    MTK_AIDL_MODEM_REQ_RESPONSE_ACKNOWLEDGEMENT_MTK = 25,
+    MTK_AIDL_MODEM_REQ_SET_RESPONSE_FUNCTIONS_FOR_ATCI = 29
+};
+
+#define MTK_AIDL_ATCI_RESP_SEND_ATCI_RESPONSE (1)
+
 #endif /* MTK_RADIO_EXT_TYPES_H */
 
 /*

@@ -288,7 +288,7 @@ mtk_ims_set_registration(
     MtkImsResultRequest* req = mtk_ims_result_request_new(ext,
         complete, destroy, user_data);
     guint id = mtk_radio_ext_set_enabled(self->radio_ext,
-        enabled,
+        enabled, have_wifi_interface,
         complete ? mtk_ims_result_request_complete : NULL,
         mtk_ims_result_request_destroy, req);
 

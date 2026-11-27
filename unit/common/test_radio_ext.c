@@ -267,11 +267,14 @@ guint
 mtk_radio_ext_set_enabled(
     MtkRadioExt* self,
     gboolean enabled,
+    gboolean vowifi,
     MtkRadioExtResultFunc complete,
     GDestroyNotify destroy,
     void* user_data)
 {
     test_radio.set_enabled++;
+    test_radio.last_enabled = enabled;
+    test_radio.last_vowifi = vowifi;
     return test_radio_submit(complete, NULL, destroy, user_data);
 }
 

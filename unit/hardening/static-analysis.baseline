@@ -91,3 +91,5 @@ flawfinder: src/mtk_radio_ext.c: [2] (integer) atoi
   why: strings from the modem, checked to be NUL terminated first; a bad value only goes back to the modem as a call id it rejects
 flawfinder: src/mtk_util.c: [2] (buffer) char
   why: fixed buffers, written with bounded functions only (property_get with PROP_VALUE_MAX, snprintf, inet_ntop)
+flawfinder: src/mtk_aidl.c: [2] (buffer) memcpy
+  why: each copy is of a length already checked against what is left of the parcel, into a variable or a buffer allocated for that length
