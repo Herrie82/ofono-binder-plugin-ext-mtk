@@ -19,6 +19,7 @@
 #include "mtk_ims_call.h"
 #include "mtk_radio_ext.h"
 #include "mtk_radio_ext_types.h"
+#include "mtk_util.h"
 #include "binder_util.h"
 
 #include <binder_ext_call_impl.h>
@@ -27,6 +28,7 @@
 
 #include <radio_client.h>
 #include <radio_request.h>
+#include <radio_voice_types.h>
 
 #include <gbinder_reader.h>
 #include <gbinder_writer.h>
@@ -41,6 +43,7 @@ typedef struct mtk_ims_call {
     GUtilIdlePool* pool;
     MtkRadioExt* radio_ext;
     RadioClient* ims_aosp_client;
+    gboolean aidl; /* ims_aosp_client is IRadioVoice/imsSlotN */
     GPtrArray* calls; /* NULL terminated, see get_calls */
     GHashTable* requests; /* id => MtkImsCallResultRequest */
     gulong call_info_id;
@@ -249,7 +252,7 @@ mtk_ims_call_handle_call_info(
         return;
     }
 
-    for (int i = 0; i < self->calls->len; i++) {
+    for (guint i = 0; i < self->calls->len; i++) {
         BinderExtCallInfo* info =
             (BinderExtCallInfo*) g_ptr_array_index(self->calls, i);
         if (info->call_id == call_id) {
@@ -295,6 +298,62 @@ mtk_ims_call_get_calls(
     return self->calls->len ? (const BinderExtCallInfo**)self->calls->pdata : &none;
 }
 
+/*
+ * Submits req, which carries result_req as its user data. Returns the id
+ * the host knows it by, or 0 after a failure, when the caller cleans up.
+ */
+static
+guint
+mtk_ims_call_submit(
+    RadioRequest* req,
+    MtkImsCallResultRequest* result_req)
+{
+    result_req->req = req;
+    if (radio_request_submit(req)) {
+        const guint id = result_req->id;
+
+        /* The client holds the request until it has completed */
+        radio_request_unref(req);
+        return id;
+    } else {
+        /* The caller cleans up after a failure, don't do it twice */
+        result_req->complete = NULL;
+        result_req->destroy = NULL;
+
+        /* This also drops the reference to result_req */
+        radio_request_unref(req);
+        return 0;
+    }
+}
+
+static
+RadioRequest*
+mtk_ims_call_request_new(
+    BinderExtCall* ext,
+    guint32 code,
+    GBinderWriter* writer,
+    BinderExtCallResultFunc complete,
+    GDestroyNotify destroy,
+    void* user_data)
+{
+    MtkImsCall* self = THIS(ext);
+    MtkImsCallResultRequest* result_req =
+        mtk_ims_call_result_request_new(ext, complete, destroy, user_data);
+
+    /* The serial is written by the request, the arguments follow it */
+    return radio_request_new(self->ims_aosp_client, code, writer,
+        mtk_ims_call_radio_request_complete,
+        mtk_ims_call_result_request_destroy, result_req);
+}
+
+static
+guint
+mtk_ims_call_submit_new(
+    RadioRequest* req)
+{
+    return mtk_ims_call_submit(req, radio_request_user_data(req));
+}
+
 static
 guint
 mtk_ims_call_dial(
@@ -315,15 +374,39 @@ mtk_ims_call_dial(
     RadioDial* dialInfo;
     GBinderWriter writer;
     RadioRequest* req;
-    MtkImsCallResultRequest* result_req = NULL;
 
-    result_req = mtk_ims_call_result_request_new(ext, complete, destroy,
-                                                 user_data);
+    if (self->aidl) {
+        GBinderWriter parcel;
+
+        /*
+         * MediaTek's own IMS service dials an emergency call with
+         * emergencyDial, which we don't have. Zero hands it back to the
+         * plugin, which dials it the way it does without the extension.
+         */
+        if (mtk_util_is_emergency_number(number)) {
+            DBG("%s is an emergency number, not dialing it over IMS",
+                number);
+            return 0;
+        }
+
+        /*
+         * IRadioVoice.aidl: void dial(in int serial, in Dial dialInfo);
+         *
+         * parcelable Dial { String address; int clir; UusInfo[] uusInfo; }
+         */
+        req = mtk_ims_call_request_new(ext, RADIO_VOICE_REQ_DIAL, &writer,
+            complete, destroy, user_data);
+        gbinder_writer_start_parcelable(&writer, &parcel);
+        gbinder_writer_append_string16(&parcel, number);
+        gbinder_writer_append_int32(&parcel, (gint32)clir);
+        gbinder_writer_append_int32(&parcel, 0); /* no uusInfo */
+        gbinder_writer_finish_parcelable(&parcel);
+        return mtk_ims_call_submit_new(req);
+    }
 
     /* dial(int32 serial, Dial dialInfo) */
-    req = radio_request_new(self->ims_aosp_client, RADIO_REQ_DIAL, &writer,
-        mtk_ims_call_radio_request_complete,
-        mtk_ims_call_result_request_destroy, result_req);
+    req = mtk_ims_call_request_new(ext, RADIO_REQ_DIAL, &writer,
+        complete, destroy, user_data);
 
     /* Prepare the Dial structure */
     dialInfo = gbinder_writer_new0(&writer, RadioDial);
@@ -340,24 +423,27 @@ mtk_ims_call_dial(
     /* UUS information is empty but we still need to write a buffer */
     parent.offset = G_STRUCT_OFFSET(RadioDial, uusInfo.data.ptr);
     gbinder_writer_append_buffer_object_with_parent(&writer, NULL, 0, &parent);
+    return mtk_ims_call_submit_new(req);
+}
 
-    /* Submit the request */
-    result_req->req = req;
-    if (radio_request_submit(req)) {
-        const guint id = result_req->id;
+/*
+ * Over AIDL IMS calls are handled on IRadioVoice/imsSlotN, as MediaTek's
+ * own IMS service does it. Over HIDL these return 0 and the plugin falls
+ * back to its own IRadio, which is how it has always worked there.
+ */
+static
+guint
+mtk_ims_call_simple(
+    BinderExtCall* ext,
+    guint32 code,
+    BinderExtCallResultFunc complete,
+    GDestroyNotify destroy,
+    void* user_data)
+{
+    GBinderWriter writer;
 
-        /* The client holds the request until it has completed */
-        radio_request_unref(req);
-        return id;
-    } else {
-        /* The caller cleans up after a failure, don't do it twice */
-        result_req->complete = NULL;
-        result_req->destroy = NULL;
-
-        /* This also drops the reference to result_req */
-        radio_request_unref(req);
-        return 0;
-    }
+    return mtk_ims_call_submit_new(mtk_ims_call_request_new(ext, code,
+        &writer, complete, destroy, user_data));
 }
 
 static
@@ -369,6 +455,11 @@ mtk_ims_call_answer(
     GDestroyNotify destroy,
     void* user_data)
 {
+    if (THIS(ext)->aidl) {
+        /* void acceptCall(in int serial); */
+        return mtk_ims_call_simple(ext, RADIO_VOICE_REQ_ACCEPT_CALL,
+            complete, destroy, user_data);
+    }
     DBG("answer is not implemented yet");
     return 0;
 }
@@ -383,6 +474,18 @@ mtk_ims_call_swap(
     GDestroyNotify destroy,
     void* user_data)
 {
+    if (THIS(ext)->aidl) {
+        /*
+         * The modem takes the 3GPP TS 22.030 CHLD operations on IMS calls
+         * too: 2 holds the active call and takes the other one, 1 hangs up
+         * the active call and takes the other one.
+         */
+        return mtk_ims_call_simple(ext,
+            (swap_flags & BINDER_EXT_CALL_SWAP_FLAG_HANGUP) ?
+            RADIO_VOICE_REQ_HANGUP_FOREGROUND_RESUME_BACKGROUND :
+            RADIO_VOICE_REQ_SWITCH_WAITING_OR_HOLDING_AND_ACTIVE,
+            complete, destroy, user_data);
+    }
     DBG("swap is not implemented yet");
     return 0;
 }
@@ -399,6 +502,17 @@ mtk_ims_call_hangup(
     void* user_data)
 {
     MtkImsCall* self = THIS(ext);
+
+    if (self->aidl) {
+        GBinderWriter writer;
+        RadioRequest* req;
+
+        /* void hangup(in int serial, in int gsmIndex); */
+        req = mtk_ims_call_request_new(ext, RADIO_VOICE_REQ_HANGUP, &writer,
+            complete, destroy, user_data);
+        gbinder_writer_append_int32(&writer, (gint32)call_id);
+        return mtk_ims_call_submit_new(req);
+    }
 
     /*
      * There's no per-call IMS hangup here, and hanging up everything is
@@ -420,6 +534,11 @@ mtk_ims_call_conference(
     GDestroyNotify destroy,
     void* user_data)
 {
+    if (THIS(ext)->aidl) {
+        /* void conference(in int serial); */
+        return mtk_ims_call_simple(ext, RADIO_VOICE_REQ_CONFERENCE,
+            complete, destroy, user_data);
+    }
     DBG("conference is not implemented yet");
     return 0;
 }
@@ -433,6 +552,16 @@ mtk_ims_call_send_dtmf(
     GDestroyNotify destroy,
     void* user_data)
 {
+    if (THIS(ext)->aidl && tones && tones[0]) {
+        GBinderWriter writer;
+        RadioRequest* req;
+
+        /* void sendDtmf(in int serial, in String s); */
+        req = mtk_ims_call_request_new(ext, RADIO_VOICE_REQ_SEND_DTMF,
+            &writer, complete, destroy, user_data);
+        gbinder_writer_append_string16(&writer, tones);
+        return mtk_ims_call_submit_new(req);
+    }
     DBG("send_dtmf is not implemented yet");
     return 0;
 }
@@ -534,6 +663,8 @@ mtk_ims_call_new(
 
         self->radio_ext = mtk_radio_ext_ref(radio_ext);
         self->ims_aosp_client = radio_client_ref(ims_aosp_client);
+        self->aidl = radio_client_aidl_interface(ims_aosp_client) ==
+            RADIO_VOICE_INTERFACE;
         /* binder_ext_call_get_calls() returns a NULL terminated array */
         self->calls = g_ptr_array_new_null_terminated(0, g_free, TRUE);
         self->call_info_id = mtk_radio_ext_add_call_info_handler(radio_ext,

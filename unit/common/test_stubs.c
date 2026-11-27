@@ -150,6 +150,21 @@ radio_client_unref(
 {
 }
 
+RADIO_AIDL_INTERFACE
+radio_client_aidl_interface(
+    RadioClient* client)
+{
+    return test_request.aidl ? RADIO_VOICE_INTERFACE :
+        RADIO_AIDL_INTERFACE_NONE;
+}
+
+void*
+radio_request_user_data(
+    RadioRequest* req)
+{
+    return ((TestRadioRequest*)req)->user_data;
+}
+
 RadioRequest*
 radio_request_new(
     RadioClient* client,
@@ -251,6 +266,38 @@ gbinder_writer_malloc0(
 
     test_allocs = g_slist_prepend(test_allocs, ptr);
     return ptr;
+}
+
+void
+gbinder_writer_append_int32(
+    GBinderWriter* writer,
+    guint32 value)
+{
+    test_request.ints++;
+    test_request.last_int = (gint32)value;
+}
+
+void
+gbinder_writer_append_string16(
+    GBinderWriter* writer,
+    const char* str)
+{
+    g_strlcpy(test_request.last_string, str ? str : "(null)",
+        sizeof(test_request.last_string));
+}
+
+void
+gbinder_writer_start_parcelable(
+    GBinderWriter* writer,
+    GBinderWriter* parcelable)
+{
+    test_request.parcelables++;
+}
+
+void
+gbinder_writer_finish_parcelable(
+    GBinderWriter* parcelable)
+{
 }
 
 guint

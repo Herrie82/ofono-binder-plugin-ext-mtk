@@ -36,7 +36,10 @@
 #include <gutil_macros.h>
 
 /* Long enough for an SMS to go out over a slow IMS connection */
-#define MTK_RADIO_REQUEST_TIMEOUT_SEC (60)
+/* The unit tests shorten it */
+#ifndef MTK_RADIO_REQUEST_TIMEOUT_SEC
+#  define MTK_RADIO_REQUEST_TIMEOUT_SEC (60)
+#endif
 
 typedef GObjectClass MtkRadioExtClass;
 /*
@@ -78,6 +81,7 @@ enum mtk_radio_ext_signal {
     SIGNAL_IMS_REGISTRATION_INFO_CHANGED,
     SIGNAL_CALL_INFO,
     SIGNAL_SMS_STATUS_REPORT,
+    SIGNAL_NEW_SMS,
     SIGNAL_COUNT
 };
 
@@ -85,6 +89,7 @@ enum mtk_radio_ext_signal {
 #define SIGNAL_IMS_REGISTRATION_INFO_CHANGED_NAME "mtk-radio-ext-ims-registration-info-changed"
 #define SIGNAL_CALL_INFO_NAME                     "mtk-radio-ext-call-info"
 #define SIGNAL_SMS_STATUS_REPORT_NAME             "mtk-radio-ext-sms-status-report"
+#define SIGNAL_NEW_SMS_NAME                       "mtk-radio-ext-new-sms"
 
 static guint mtk_radio_ext_signals[SIGNAL_COUNT] = { 0 };
 
@@ -99,6 +104,12 @@ typedef void (*MtkRadioExtRequestHandlerFunc)(
     const RadioResponseInfo* info,
     const GBinderReader* args);
 
+/* An AIDL response's arguments, what follows its RadioResponseInfo */
+typedef void (*MtkRadioExtAidlHandlerFunc)(
+    MtkRadioExtRequest* req,
+    const RadioResponseInfo* info,
+    MtkAidlParcel* args);
+
 typedef void (*MtkRadioExtResultFunc)(
     MtkRadioExt* radio,
     int result,
@@ -108,10 +119,12 @@ struct mtk_radio_ext_request {
     guint id;  /* request id */
     gulong tx; /* binder transaction id */
     guint timeout_id;
+    gboolean timed_out; /* sent, but nothing came back */
     MtkRadioExt* radio;
     GBinderClient* client; /* what it went out on */
     gint32 response_code;
     MtkRadioExtRequestHandlerFunc handle_response;
+    MtkRadioExtAidlHandlerFunc handle_aidl_response; /* may be NULL */
     void (*fail)(MtkRadioExtRequest* req);
     void (*free)(MtkRadioExtRequest* req);
     GDestroyNotify destroy;
@@ -1113,7 +1126,10 @@ mtk_radio_ext_indication(
     return reply;
 }
 
-/* Hands a response to the request waiting for it; args may be NULL */
+/*
+ * Hands a response to the request waiting for it. A HIDL response comes
+ * with args, an AIDL one with aidl_args; either may be NULL.
+ */
 static
 void
 mtk_radio_ext_complete(
@@ -1122,6 +1138,7 @@ mtk_radio_ext_complete(
     guint code,
     const RadioResponseInfo* info,
     const GBinderReader* args,
+    MtkAidlParcel* aidl_args,
     int* status)
 {
     if (info && info->serial) {
@@ -1130,7 +1147,9 @@ mtk_radio_ext_complete(
 
         if (pending && pending->response_code == (gint32)code) {
             g_object_ref(self);
-            if (pending->handle_response) {
+            if (aidl_args && pending->handle_aidl_response) {
+                pending->handle_aidl_response(pending, info, aidl_args);
+            } else if (pending->handle_response) {
                 pending->handle_response(pending, info, args);
             }
             g_hash_table_remove(self->requests, KEY(info->serial));
@@ -1176,7 +1195,7 @@ mtk_radio_ext_response(
         mtk_radio_ext_ack(self);
     }
 
-    mtk_radio_ext_complete(self, iface, code, info, &reader, status);
+    mtk_radio_ext_complete(self, iface, code, info, &reader, NULL, status);
     return NULL;
 }
 
@@ -1268,9 +1287,8 @@ mtk_radio_ext_aidl_response(
     info.serial = aidl_info.serial;
     info.error = aidl_info.error;
 
-    /* What follows RadioResponseInfo is read by nothing we send over AIDL */
     mtk_radio_ext_complete(self, iface, code, ok ? &info : NULL, NULL,
-        status);
+        &parcel, status);
     return NULL;
 }
 
@@ -1406,6 +1424,92 @@ mtk_radio_ext_aidl_sms_status_report(
     }
 }
 
+static
+void
+mtk_radio_ext_aidl_new_sms(
+    MtkRadioExt* self,
+    MtkAidlParcel* args)
+{
+    const guint8* pdu;
+    guint len;
+
+    /* newSmsEx(int type, byte[] pdu), the SMSC address and the TPDU */
+    if (mtk_aidl_read_byte_array(args, &pdu, &len) && len) {
+        DBG("%s: newSmsEx, %u bytes", self->slot, len);
+        g_signal_emit(self, mtk_radio_ext_signals[SIGNAL_NEW_SMS], 0,
+            pdu, len);
+    } else {
+        /* Nobody can take it, so don't leave the modem waiting for us */
+        ofono_warn("%s: failed to parse newSmsEx", self->slot);
+        mtk_radio_ext_ack_incoming_sms(self, FALSE);
+    }
+}
+
+/*
+ * An indication that only goes to the log. The layout says what it holds
+ * after its RadioIndicationType: i an int, s a String, S a String[] and
+ * I an int[].
+ */
+static
+void
+mtk_radio_ext_aidl_log(
+    MtkRadioExt* self,
+    const char* name,
+    const char* layout,
+    MtkAidlParcel* args)
+{
+    GString* buf = g_string_new(NULL);
+    gboolean ok = TRUE;
+    const char* p;
+
+    for (p = layout; *p && ok; p++) {
+        gint32 value;
+        gint32* values = NULL;
+        char* str = NULL;
+        char** strv = NULL;
+        guint count = 0, i;
+
+        switch (*p) {
+        case 'i':
+            if ((ok = mtk_aidl_read_int32(args, &value))) {
+                g_string_append_printf(buf, " %d", value);
+            }
+            break;
+        case 's':
+            if ((ok = mtk_aidl_read_string(args, &str))) {
+                g_string_append_printf(buf, " \"%s\"", str ? str : "");
+                g_free(str);
+            }
+            break;
+        case 'S':
+            if ((ok = mtk_aidl_read_string_array(args, &strv))) {
+                g_string_append(buf, " [");
+                for (i = 0; strv && strv[i]; i++) {
+                    g_string_append_printf(buf, i ? ", %s" : "%s", strv[i]);
+                }
+                g_string_append_c(buf, ']');
+                g_strfreev(strv);
+            }
+            break;
+        case 'I':
+            if ((ok = mtk_aidl_read_int32_array(args, &values, &count))) {
+                g_string_append(buf, " [");
+                for (i = 0; i < count; i++) {
+                    g_string_append_printf(buf, i ? ", %d" : "%d", values[i]);
+                }
+                g_string_append_c(buf, ']');
+                g_free(values);
+            }
+            break;
+        default:
+            ok = FALSE;
+            break;
+        }
+    }
+    DBG("%s: %s%s%s", self->slot, name, buf->str, ok ? "" : " (cut short)");
+    g_string_free(buf, TRUE);
+}
+
 /* Indications that only go to the log, all of them a few ints */
 static
 void
@@ -1512,6 +1616,28 @@ mtk_radio_ext_aidl_indication(
             break;
         case MTK_AIDL_IMS_IND_IMS_CFG_CONFIG_LOADED:
             mtk_radio_ext_aidl_log_ints(self, "imsCfgConfigLoaded", &args);
+            break;
+        case MTK_AIDL_IMS_IND_NEW_SMS_EX:
+            mtk_radio_ext_aidl_new_sms(self, &args);
+            break;
+        case MTK_AIDL_IMS_IND_IMS_BEARER_STATE_NOTIFY:
+            /*
+             * The modem sets up the IMS PDN itself (md_auto_setup_ims), so
+             * there's nothing to confirm
+             */
+            mtk_radio_ext_aidl_log(self,
+                "imsBearerStateNotify aid, action, capability", "iis", &args);
+            break;
+        case MTK_AIDL_IMS_IND_SIP_REG_INFO_IND:
+            mtk_radio_ext_aidl_log(self,
+                "sipRegInfoInd account, response code, info", "iiS", &args);
+            break;
+        case MTK_AIDL_IMS_IND_EREGRT_INFO_IND:
+            mtk_radio_ext_aidl_log(self, "eregrtInfoInd", "I", &args);
+            break;
+        case MTK_AIDL_IMS_IND_ON_XUI:
+            mtk_radio_ext_aidl_log(self, "onXui account, broadcast flag, xui",
+                "sss", &args);
             break;
         default:
             DBG("%s: unhandled IMS indication %u", self->slot, code);
@@ -1667,6 +1793,31 @@ mtk_radio_ext_sms_result_response(
 
 static
 void
+mtk_radio_ext_sms_result_aidl_response(
+    MtkRadioExtRequest* req,
+    const RadioResponseInfo* info,
+    MtkAidlParcel* args)
+{
+    MtkRadioExt* self = req->radio;
+    MtkRadioExtSmsResultRequest* sms_req = (MtkRadioExtSmsResultRequest*)req;
+    MtkAidlSendSmsResult res;
+    guint msg_ref = 0;
+
+    /* sendImsSmsExResponse(RadioResponseInfo info, SendSmsResult sms) */
+    if (mtk_aidl_read_send_sms_result(args, &res)) {
+        msg_ref = res.message_ref;
+        DBG("ims sms msg ref: %u, err: %d", msg_ref, res.error_code);
+    } else if (!info->error) {
+        ofono_warn("Could not read the message reference of the sent SMS");
+    }
+
+    if (sms_req->complete) {
+        sms_req->complete(self, info->error, msg_ref, req->user_data);
+    }
+}
+
+static
+void
 mtk_radio_ext_result_response(
     MtkRadioExtRequest* req,
     const RadioResponseInfo* info,
@@ -1689,7 +1840,12 @@ mtk_radio_ext_sms_result_fail(
     MtkRadioExtSmsResultRequest* sms_req = (MtkRadioExtSmsResultRequest*)req;
 
     if (sms_req->complete) {
-        sms_req->complete(req->radio, RADIO_ERROR_GENERIC_FAILURE, 0,
+        /*
+         * Without an answer nobody knows whether it went out, and a
+         * failure would make ofono send it again.
+         */
+        sms_req->complete(req->radio, req->timed_out ?
+            MTK_RADIO_EXT_RESULT_NO_ANSWER : RADIO_ERROR_GENERIC_FAILURE, 0,
             req->user_data);
     }
 }
@@ -1730,6 +1886,7 @@ mtk_radio_ext_request_timeout(
 
     ofono_warn("%s: no response to request %u", req->radio->slot, req->id);
     req->timeout_id = 0;
+    req->timed_out = TRUE;
     mtk_radio_ext_request_abort(req);
     return G_SOURCE_REMOVE;
 }
@@ -1802,6 +1959,7 @@ mtk_radio_ext_sms_result_request_new(
             destroy, user_data,
             sizeof(MtkRadioExtSmsResultRequest));
 
+    req->base.handle_aidl_response = mtk_radio_ext_sms_result_aidl_response;
     req->complete = complete;
     return req;
 }
@@ -2127,6 +2285,46 @@ mtk_ims_sms_ims_message(
 
     p.offset = G_STRUCT_OFFSET(RadioImsSmsMessage, gsmMessage.data.ptr);
     mtk_ims_sms_gsm_message(writer, gsm, pdu, tpdu_len, &p);
+}
+
+/*
+ * sendImsSmsEx(int serial, ImsSmsMessage message, int clientId), the way
+ * MediaTek's MtkRadioExImsProxy builds it for a GSM PDU:
+ *
+ * parcelable ImsSmsMessage {
+ *     int tech;                      0, 3GPP
+ *     boolean retry;
+ *     int messageRef;
+ *     CdmaSmsMessage[] cdmaMessage;  none
+ *     GsmSmsMessage[] gsmMessage;    one: { String smscPdu; String pdu; }
+ * }
+ */
+static
+void
+mtk_ims_sms_aidl_message(
+    GBinderWriter* writer,
+    const unsigned char* pdu,
+    gsize tpdu_len)
+{
+    GBinderWriter msg, gsm;
+    char* tpdu = g_malloc(tpdu_len * 2 + 1);
+
+    /* The PDU is sent as an ASCII hex string */
+    ofono_encode_hex(pdu, tpdu_len, tpdu);
+    DBG("PDU: %s", tpdu);
+
+    gbinder_writer_start_parcelable(writer, &msg);
+    gbinder_writer_append_int32(&msg, 0);
+    gbinder_writer_append_bool(&msg, FALSE);
+    gbinder_writer_append_int32(&msg, 0);
+    gbinder_writer_append_int32(&msg, 0);
+    gbinder_writer_append_int32(&msg, 1);
+    gbinder_writer_start_parcelable(&msg, &gsm);
+    gbinder_writer_append_string16(&gsm, "");
+    gbinder_writer_append_string16(&gsm, tpdu);
+    gbinder_writer_finish_parcelable(&gsm);
+    gbinder_writer_finish_parcelable(&msg);
+    g_free(tpdu);
 }
 
 /*==========================================================================*
@@ -2637,14 +2835,12 @@ mtk_radio_ext_send_ims_sms_ex(
     GDestroyNotify destroy,
     void* user_data)
 {
-    if (MTK_AIDL(self)) {
-        /* IMS SMS over AIDL has never been seen to complete, so not yet */
-        DBG("%s: no IMS SMS over AIDL", self->slot);
-        return 0;
-    }
     if (G_LIKELY(self)) {
-        const guint code = MTK_RADIO_REQ_SEND_IMS_SMS_EX;
-        const guint resp_code = IMS_RADIO_RESP_SEND_IMS_SMS_EX;
+        const gboolean aidl = self->aidl;
+        const guint code = aidl ? MTK_AIDL_IMS_REQ_SEND_IMS_SMS_EX :
+            MTK_RADIO_REQ_SEND_IMS_SMS_EX;
+        const guint resp_code = aidl ? MTK_AIDL_IMS_RESP_SEND_IMS_SMS_EX :
+            IMS_RADIO_RESP_SEND_IMS_SMS_EX;
         GBinderClient* client = self->client;
         GBinderLocalRequest* args = gbinder_client_new_request2(client, code);
         GBinderWriter writer;
@@ -2657,7 +2853,12 @@ mtk_radio_ext_send_ims_sms_ex(
         gbinder_writer_append_int32(&writer, req_id);
 
         /* The PDU is the TPDU alone, the SMSC isn't part of it */
-        mtk_ims_sms_ims_message(&writer, pdu, pdu_len);
+        if (aidl) {
+            mtk_ims_sms_aidl_message(&writer, pdu, pdu_len);
+            mtk_radio_ext_aidl_end(&writer);
+        } else {
+            mtk_ims_sms_ims_message(&writer, pdu, pdu_len);
+        }
 
         /* Submit the request */
         mtk_radio_ext_submit_request(&req->base, code, req_id, args);
@@ -2715,6 +2916,25 @@ mtk_radio_ext_add_sms_status_report_handler(
 {
     return (G_LIKELY(self) && G_LIKELY(handler)) ? g_signal_connect(self,
         SIGNAL_SMS_STATUS_REPORT_NAME, G_CALLBACK(handler), user_data) : 0;
+}
+
+void
+mtk_radio_ext_ack_incoming_sms(
+    MtkRadioExt* self,
+    gboolean ok)
+{
+    /* The same acknowledgeLastIncomingGsmSmsEx takes either kind */
+    mtk_radio_ext_ack_sms_status_report(self, ok);
+}
+
+gulong
+mtk_radio_ext_add_new_sms_handler(
+    MtkRadioExt* self,
+    MtkRadioExtSmsIncomingFunc handler,
+    void* user_data)
+{
+    return (G_LIKELY(self) && G_LIKELY(handler)) ? g_signal_connect(self,
+        SIGNAL_NEW_SMS_NAME, G_CALLBACK(handler), user_data) : 0;
 }
 
 gulong
@@ -2808,6 +3028,10 @@ mtk_radio_ext_class_init(
             4, G_TYPE_UINT, G_TYPE_UINT, G_TYPE_UINT, G_TYPE_STRING);
     mtk_radio_ext_signals[SIGNAL_SMS_STATUS_REPORT] =
         g_signal_new(SIGNAL_SMS_STATUS_REPORT_NAME, G_OBJECT_CLASS_TYPE(klass),
+            G_SIGNAL_RUN_FIRST, 0, NULL, NULL, NULL, G_TYPE_NONE,
+            2, G_TYPE_POINTER, G_TYPE_UINT);
+    mtk_radio_ext_signals[SIGNAL_NEW_SMS] =
+        g_signal_new(SIGNAL_NEW_SMS_NAME, G_OBJECT_CLASS_TYPE(klass),
             G_SIGNAL_RUN_FIRST, 0, NULL, NULL, NULL, G_TYPE_NONE,
             2, G_TYPE_POINTER, G_TYPE_UINT);
 }

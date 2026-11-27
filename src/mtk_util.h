@@ -72,6 +72,16 @@ mtk_util_ipv4_prefix_len(
     const char* netmask)
     G_GNUC_INTERNAL;
 
+/*
+ * The numbers 3GPP TS 22.101 (10.1.1) has a phone treat as emergency ones
+ * whatever the SIM and the network say: 112 and 911 always, the rest when
+ * there is no SIM. A phone that can't tell otherwise takes all of them.
+ */
+gboolean
+mtk_util_is_emergency_number(
+    const char* number)
+    G_GNUC_INTERNAL;
+
 #endif /* MTK_UTIL_H */
 
 /*

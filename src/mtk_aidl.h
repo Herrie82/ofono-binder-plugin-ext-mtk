@@ -143,6 +143,18 @@ mtk_aidl_ims_reg_status_clear(
     MtkAidlImsRegStatus* status)
     G_GNUC_INTERNAL;
 
+/* android.hardware.radio.messaging.SendSmsResult */
+typedef struct mtk_aidl_send_sms_result {
+    gint32 message_ref;
+    gint32 error_code;
+} MtkAidlSendSmsResult;
+
+gboolean
+mtk_aidl_read_send_sms_result(
+    MtkAidlParcel* parcel,
+    MtkAidlSendSmsResult* result)
+    G_GNUC_INTERNAL;
+
 #endif /* MTK_AIDL_H */
 
 /*

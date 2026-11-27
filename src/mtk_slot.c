@@ -148,15 +148,21 @@ mtk_slot_new(
         /*
          * An AIDL vendor (the BraX3's MT6835) has the extension at
          * vendor.mediatek.hardware.mtkradioex.<area>.IMtkRadioEx<Area>/slotN
-         * on the plugin's own device. IMS calls and SMS go through its
-         * android.hardware.radio IRadio<Area>/imsSlotN, which we don't speak
-         * yet, so this registers IMS and does no more.
+         * on the plugin's own device, and IMS calls go through the AOSP
+         * android.hardware.radio.voice.IRadioVoice/imsSlotN next to it, the
+         * way HIDL's go through IRadio/imsAospSlotN.
          */
         char* instance = g_strdup_printf("slot%d", radio->slot_index + 1);
 
         self->radio_ext = mtk_radio_ext_new_aidl(radio->dev, slot_name,
             instance);
         g_free(instance);
+        if (self->radio_ext) {
+            self->ims_aosp_instance =
+                radio_instance_new_with_modem_slot_version_and_interface(
+                    radio->dev, slot_name, radio->modem, radio->slot_index,
+                    radio->version, RADIO_VOICE_INTERFACE);
+        }
     } else {
         self->radio_ext = mtk_radio_ext_new(radio->dev, slot_name);
 

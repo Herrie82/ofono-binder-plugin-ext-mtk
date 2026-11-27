@@ -31,6 +31,7 @@ static struct test_radio_handler {
     MtkRadioExtImsRegStatusFunc reg_status;
     MtkRadioExtImsRegistrationInfoFunc reg_info;
     MtkRadioExtSmsReportFunc sms_report;
+    MtkRadioExtSmsIncomingFunc new_sms;
     void* user_data;
 } handlers[MAX_HANDLERS];
 
@@ -124,6 +125,20 @@ test_radio_sms_status_report(
     }
 }
 
+void
+test_radio_new_sms(
+    const void* pdu,
+    guint len)
+{
+    guint i;
+
+    for (i = 0; i < MAX_HANDLERS; i++) {
+        if (handlers[i].new_sms) {
+            handlers[i].new_sms(RADIO, pdu, len, handlers[i].user_data);
+        }
+    }
+}
+
 static
 struct test_radio_handler*
 test_radio_new_handler(
@@ -181,6 +196,27 @@ mtk_radio_ext_ack_sms_status_report(
 {
     test_radio.report_acks++;
     test_radio.report_ack_ok = ok;
+}
+
+void
+mtk_radio_ext_ack_incoming_sms(
+    MtkRadioExt* self,
+    gboolean ok)
+{
+    test_radio.incoming_acks++;
+    test_radio.incoming_ack_ok = ok;
+}
+
+gulong
+mtk_radio_ext_add_new_sms_handler(
+    MtkRadioExt* self,
+    MtkRadioExtSmsIncomingFunc handler,
+    void* user_data)
+{
+    struct test_radio_handler* h = test_radio_new_handler(user_data);
+
+    h->new_sms = handler;
+    return h->id;
 }
 
 gulong

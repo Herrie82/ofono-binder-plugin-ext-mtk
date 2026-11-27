@@ -334,6 +334,31 @@ mtk_aidl_ims_reg_status_clear(
     memset(status, 0, sizeof(*status));
 }
 
+gboolean
+mtk_aidl_read_send_sms_result(
+    MtkAidlParcel* parcel,
+    MtkAidlSendSmsResult* result)
+{
+    const gsize start = parcel->pos;
+    MtkAidlParcel content;
+    gboolean non_null;
+    char* ack_pdu = NULL;
+
+    memset(result, 0, sizeof(*result));
+    /* messageRef, ackPDU, errorCode; the ack PDU is of no use to us */
+    if (mtk_aidl_read_parcelable(parcel, &content, &non_null) && non_null &&
+        mtk_aidl_read_int32(&content, &result->message_ref) &&
+        mtk_aidl_read_string(&content, &ack_pdu) &&
+        mtk_aidl_read_int32(&content, &result->error_code)) {
+        g_free(ack_pdu);
+        return TRUE;
+    }
+    g_free(ack_pdu);
+    memset(result, 0, sizeof(*result));
+    parcel->pos = start;
+    return FALSE;
+}
+
 /*
  * Local Variables:
  * mode: C

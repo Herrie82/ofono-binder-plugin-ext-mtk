@@ -212,6 +212,20 @@ test_status_report_ref(void)
     g_assert_cmpuint(ref, == ,7);
 }
 
+static
+void
+test_emergency_number(void)
+{
+    g_assert(mtk_util_is_emergency_number("112"));
+    g_assert(mtk_util_is_emergency_number("911"));
+    g_assert(mtk_util_is_emergency_number("08"));
+    g_assert(!mtk_util_is_emergency_number("1120"));
+    g_assert(!mtk_util_is_emergency_number("+31112"));
+    g_assert(!mtk_util_is_emergency_number("11"));
+    g_assert(!mtk_util_is_emergency_number(""));
+    g_assert(!mtk_util_is_emergency_number(NULL));
+}
+
 int
 main(
     int argc,
@@ -228,5 +242,6 @@ main(
     g_test_add_func("/util/dns_connman", test_dns_connman);
     g_test_add_func("/util/prefix_len", test_prefix_len);
     g_test_add_func("/util/status_report_ref", test_status_report_ref);
+    g_test_add_func("/util/emergency_number", test_emergency_number);
     return g_test_run();
 }

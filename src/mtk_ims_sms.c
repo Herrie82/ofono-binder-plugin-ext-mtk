@@ -42,6 +42,7 @@ typedef struct mtk_ims_sms {
     RadioClient* ims_aosp_client;
     GPtrArray* sms;
     gulong report_id;
+    gulong new_sms_id;
 } MtkImsSms;
 
 typedef struct mtk_ims_sms_result_request {
@@ -153,6 +154,19 @@ mtk_ims_sms_status_report(
 
 static
 void
+mtk_ims_sms_new_sms(
+    MtkRadioExt* radio,
+    const void* pdu,
+    guint pdu_len,
+    void* user_data)
+{
+    /* The host acknowledges it with ack_incoming */
+    g_signal_emit(THIS(user_data), mtk_ims_sms_signals[SIGNAL_SMS_RECEIVED], 0,
+        pdu, pdu_len);
+}
+
+static
+void
 mtk_ims_sms_result_callback(
     MtkRadioExt* radio,
     int result,
@@ -163,6 +177,14 @@ mtk_ims_sms_result_callback(
     BINDER_EXT_SMS_SEND_RESULT send_result;
 
     if (result == RADIO_ERROR_NONE) {
+        send_result = BINDER_EXT_SMS_SEND_RESULT_OK;
+    } else if (result == MTK_RADIO_EXT_RESULT_NO_ANSWER) {
+        /*
+         * It may well have gone out. ofono sends a failed SMS again, and on
+         * the q25 that gave the recipient five copies of one message. One
+         * that never arrived is the lesser evil.
+         */
+        ofono_warn("No answer to the IMS SMS, taking it as sent");
         send_result = BINDER_EXT_SMS_SEND_RESULT_OK;
     } else {
         send_result = BINDER_EXT_SMS_SEND_RESULT_ERROR;
@@ -241,6 +263,7 @@ mtk_ims_sms_ack_incoming(
     gboolean ok)
 {
     DBG("Acknowledging incoming SMS: ok=%d", ok);
+    mtk_radio_ext_ack_incoming_sms(THIS(ext)->radio_ext, ok);
 }
 
 static
@@ -305,6 +328,8 @@ mtk_ims_sms_new(
         self->sms = g_ptr_array_new_with_free_func(g_free);
         self->report_id = mtk_radio_ext_add_sms_status_report_handler(
             radio_ext, mtk_ims_sms_status_report, self);
+        self->new_sms_id = mtk_radio_ext_add_new_sms_handler(radio_ext,
+            mtk_ims_sms_new_sms, self);
 
         return BINDER_EXT_SMS(self);
     }
@@ -322,6 +347,7 @@ mtk_ims_sms_finalize(
 {
     MtkImsSms* self = THIS(object);
     mtk_radio_ext_remove_handler(self->radio_ext, self->report_id);
+    mtk_radio_ext_remove_handler(self->radio_ext, self->new_sms_id);
     mtk_radio_ext_unref(self->radio_ext);
     radio_client_unref(self->ims_aosp_client);
     gutil_idle_pool_destroy(self->pool);
