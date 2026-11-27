@@ -78,6 +78,9 @@ G_DEFINE_TYPE(MtkRadioExt, mtk_radio_ext, G_TYPE_OBJECT)
 #define PARENT_CLASS mtk_radio_ext_parent_class
 #define KEY(serial) GUINT_TO_POINTER(serial)
 
+/* What the RIL takes for "the SNR is not known" (MtkRadioExImpl) */
+#define MTK_WIFI_SNR_UNKNOWN 60
+
 enum mtk_radio_ext_signal {
     SIGNAL_IMS_REG_STATUS_CHANGED,
     SIGNAL_IMS_REGISTRATION_INFO_CHANGED,
@@ -3165,12 +3168,16 @@ mtk_radio_ext_set_wifi_signal_level(
     MtkRadioExt* self,
     gint32 rssi)
 {
-    /* The RSSI, and an SNR that we don't know of */
+    /*
+     * The RSSI, and an SNR that we don't know of. The RIL turns an SNR
+     * of 60 into "unknow" for the modem, the way Android sends it; 0
+     * would be taken as a real, hopeless SNR.
+     */
     if (G_LIKELY(self)) {
         mtk_radio_ext_send_untracked(self, self->aidl ?
             MTK_AIDL_IMS_REQ_SET_WIFI_SIGNAL_LEVEL :
             MTK_RADIO_REQ_SET_WIFI_SIGNAL_LEVEL,
-            mtk_radio_ext_ints_args, 2, rssi, (gint32)0);
+            mtk_radio_ext_ints_args, 2, rssi, (gint32)MTK_WIFI_SNR_UNKNOWN);
     }
 }
 

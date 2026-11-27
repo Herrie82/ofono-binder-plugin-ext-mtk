@@ -917,7 +917,7 @@ test_mwi_requests(void)
         "s'' s'' s'0' s'' s'1' i1");
 
     mtk_radio_ext_set_wifi_signal_level(radio, -62);
-    assert_tx(IMS, MTK_AIDL_IMS_REQ_SET_WIFI_SIGNAL_LEVEL, "i-62 i0 i1");
+    assert_tx(IMS, MTK_AIDL_IMS_REQ_SET_WIFI_SIGNAL_LEVEL, "i-62 i60 i1");
     mtk_radio_ext_set_wfc_profile(radio, WFC_PREFERENCE_WIFI_PREFERRED);
     assert_tx(IMS, MTK_AIDL_IMS_REQ_SET_WFC_PROFILE, "i1 i1");
 
@@ -964,7 +964,7 @@ test_mwi_requests_hidl(void)
     assert_tx(MTK_RADIO_HIDL, MTK_RADIO_REQ_SET_WIFI_IP_ADDRESS,
         "v['wlan0','','','0','','','','0','']");
     mtk_radio_ext_set_wifi_signal_level(radio, -80);
-    assert_tx(MTK_RADIO_HIDL, MTK_RADIO_REQ_SET_WIFI_SIGNAL_LEVEL, "i-80 i0");
+    assert_tx(MTK_RADIO_HIDL, MTK_RADIO_REQ_SET_WIFI_SIGNAL_LEVEL, "i-80 i60");
     mtk_radio_ext_set_wfc_profile(radio, WFC_PREFERENCE_CELLULAR_PREFERRED);
     assert_tx(MTK_RADIO_HIDL, MTK_RADIO_REQ_SET_WFC_PROFILE, "i2");
     mtk_radio_ext_set_location_info(radio, "1", "1", "DE");
