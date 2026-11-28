@@ -263,6 +263,38 @@ static const TestCode test_codes_2_0[] = {
     { MTK_RADIO_REQ_SET_LOCATION_INFO, 147, "setLocationInfo" }
 };
 
+/*
+ * IMtkRadioEx@1.0 proxy transact() numbers, as read from the Titan's
+ * vendor.mediatek.hardware.mtkradioex@1.0.so
+ */
+static const TestCode test_codes_1_0[] = {
+    { MTK_RADIO_REQ_SET_RESPONSE_FUNCTIONS_MTK, 2, "setResponseFunctionsMtk" },
+    { MTK_RADIO_REQ_SET_RESPONSE_FUNCTIONS_IMS, 3, "setResponseFunctionsIms" },
+    { MTK_RADIO_REQ_SET_RESPONSE_FUNCTIONS_MWI, 4, "setResponseFunctionsMwi" },
+    { MTK_RADIO_REQ_SET_IMS_ENABLED, 13, "setImsEnabled" },
+    { MTK_RADIO_REQ_SET_IMS_CFG, 15, "setImsCfg" },
+    { MTK_RADIO_REQ_CONTROL_IMS_CONFERENCE_CALL_MEMBER, 18,
+        "controlImsConferenceCallMember" },
+    { MTK_RADIO_REQ_SET_WFC_PROFILE, 19, "setWfcProfile" },
+    { MTK_RADIO_REQ_IMS_BEARER_STATE_CONFIRM, 26, "imsBearerStateConfirm" },
+    { MTK_RADIO_REQ_SET_IMS_REGISTRATION_REPORT, 29,
+        "setImsRegistrationReport" },
+    { MTK_RADIO_REQ_HANGUP_ALL, 48, "hangupAll" },
+    { MTK_RADIO_REQ_SET_CALL_INDICATION, 49, "setCallIndication" },
+    { MTK_RADIO_REQ_SEND_IMS_SMS_EX, 97, "sendImsSmsEx" },
+    { MTK_RADIO_REQ_ACKNOWLEDGE_LAST_INCOMING_GSM_SMS_EX, 98,
+        "acknowledgeLastIncomingGsmSmsEx" },
+    { MTK_RADIO_REQ_SET_RESPONSE_FUNCTIONS_FOR_ATCI, 131,
+        "setResponseFunctionsForAtci" },
+    { MTK_RADIO_REQ_SEND_ATCI_REQUEST, 132, "sendAtciRequest" },
+    { MTK_RADIO_REQ_SET_WIFI_ENABLED, 140, "setWifiEnabled" },
+    { MTK_RADIO_REQ_SET_WIFI_ASSOCIATED, 141, "setWifiAssociated" },
+    { MTK_RADIO_REQ_SET_WIFI_SIGNAL_LEVEL, 142, "setWifiSignalLevel" },
+    { MTK_RADIO_REQ_SET_WIFI_IP_ADDRESS, 143, "setWifiIpAddress" },
+    { MTK_RADIO_REQ_SET_LOCATION_INFO, 146, "setLocationInfo" },
+    { MTK_RADIO_REQ_SET_IMS_CFG_FEATURE_VALUE, 153, "setImsCfgFeatureValue" }
+};
+
 /* IMtkRadioEx@3.0, which must stay as it was */
 static const TestCode test_codes_3_0[] = {
     { MTK_RADIO_REQ_SET_RESPONSE_FUNCTIONS_MWI, 4, "setResponseFunctionsMwi" },
@@ -360,16 +392,31 @@ test_hidl_3_0_codes(void)
 
 static
 void
-test_hidl_1_0_no_mwi(void)
+test_hidl_1_0_codes(void)
 {
     const MtkRadioExtIface* iface = &mtk_radio_ext_iface_hidl_1_0;
-    guint i;
 
-    g_assert_cmpint(iface->req_codes[MTK_RADIO_REQ_SET_RESPONSE_FUNCTIONS_MWI],
-        == ,-1);
-    for (i = 0; i < MTK_RADIO_MWI_IND_COUNT; i++) {
-        g_assert_cmpint(iface->mwi_ind_codes[i], == ,-1);
-    }
+    test_check_codes(iface, test_codes_1_0, G_N_ELEMENTS(test_codes_1_0));
+    /* IImsRadioResponse@1.0 */
+    g_assert_cmpint(iface->resp_codes[IMS_RADIO_RESP_SET_IMS_REGISTRATION_REPORT],
+        == ,29);
+    g_assert_cmpint(
+        iface->resp_codes[IMS_RADIO_RESP_CONTROL_IMS_CONFERENCE_CALL_MEMBER],
+        == ,12);
+    test_check_mwi_ind_codes(iface);
+    g_assert_cmpstr(iface->mwi_response_iface, == ,
+        "vendor.mediatek.hardware.mtkradioex@1.0::IMwiRadioResponse");
+    g_assert_cmpstr(iface->mwi_indication_iface, == ,
+        "vendor.mediatek.hardware.mtkradioex@1.0::IMwiRadioIndication");
+    g_assert_cmpstr(iface->atci_response_iface, == ,
+        "vendor.mediatek.hardware.mtkradioex@1.0::IAtciResponse");
+    g_assert_cmpstr(iface->atci_indication_iface, == ,
+        "vendor.mediatek.hardware.mtkradioex@1.0::IAtciIndication");
+    /* The same separate arguments as 2.0 */
+    g_assert(iface->wifi_associated_args ==
+        mtk_radio_ext_iface_hidl_2_0.wifi_associated_args);
+    g_assert(iface->location_info_args ==
+        mtk_radio_ext_iface_hidl_2_0.location_info_args);
 }
 
 static
@@ -470,7 +517,7 @@ int main(int argc, char* argv[])
     g_test_init(&argc, &argv, NULL);
     g_test_add_func(TEST_("hidl_2_0_codes"), test_hidl_2_0_codes);
     g_test_add_func(TEST_("hidl_3_0_codes"), test_hidl_3_0_codes);
-    g_test_add_func(TEST_("hidl_1_0_no_mwi"), test_hidl_1_0_no_mwi);
+    g_test_add_func(TEST_("hidl_1_0_codes"), test_hidl_1_0_codes);
     g_test_add_func(TEST_("hidl_2_0_wifi_associated"),
         test_hidl_2_0_wifi_associated);
     g_test_add_func(TEST_("hidl_2_0_wifi_not_associated"),

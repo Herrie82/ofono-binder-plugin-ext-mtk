@@ -52,6 +52,22 @@ mtk_radio_ext_hidl_1_0_req_name(
         return "setResponseFunctionsMtk";
     case MTK_RADIO_REQ_1_0_SET_RESPONSE_FUNCTIONS_IMS:
         return "setResponseFunctionsIms";
+    case MTK_RADIO_REQ_1_0_SET_RESPONSE_FUNCTIONS_FOR_ATCI:
+        return "setResponseFunctionsForAtci";
+    case MTK_RADIO_REQ_1_0_SEND_ATCI_REQUEST:
+        return "sendAtciRequest";
+    case MTK_RADIO_REQ_1_0_SET_RESPONSE_FUNCTIONS_MWI:
+        return "setResponseFunctionsMwi";
+    case MTK_RADIO_REQ_1_0_SET_WFC_PROFILE:
+        return "setWfcProfile";
+    case MTK_RADIO_REQ_1_0_SET_WIFI_ASSOCIATED:
+        return "setWifiAssociated";
+    case MTK_RADIO_REQ_1_0_SET_WIFI_SIGNAL_LEVEL:
+        return "setWifiSignalLevel";
+    case MTK_RADIO_REQ_1_0_SET_LOCATION_INFO:
+        return "setLocationInfo";
+    case MTK_RADIO_REQ_1_0_ACKNOWLEDGE_LAST_INCOMING_GSM_SMS_EX:
+        return "acknowledgeLastIncomingGsmSmsEx";
     default:
         return NULL;
     }
@@ -1334,6 +1350,10 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_1_0 = {
     .ims_indication_iface = MTK_RADIO_IMS_INDICATION_1_0,
     .mtk_response_iface = MTK_RADIO_MTK_RESPONSE_1_0,
     .mtk_indication_iface = MTK_RADIO_MTK_INDICATION_1_0,
+    .atci_response_iface = MTK_RADIO_ATCI_RESPONSE_1_0,
+    .atci_indication_iface = MTK_RADIO_ATCI_INDICATION_1_0,
+    .mwi_response_iface = MTK_RADIO_MWI_RESPONSE_1_0,
+    .mwi_indication_iface = MTK_RADIO_MWI_INDICATION_1_0,
     .voice_iface = NULL,
     .voice_response_iface = NULL,
     .voice_indication_iface = NULL,
@@ -1342,6 +1362,14 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_1_0 = {
         MAP_REQ_SYNC(1_0, SET_RESPONSE_FUNCTIONS_MTK)
         MAP_REQ_SYNC(1_0, SET_RESPONSE_FUNCTIONS_IMS)
         MAP_REQ_SYNC(1_0, RESPONSE_ACKNOWLEDGEMENT_MTK)
+        MAP_REQ_SYNC(1_0, SET_RESPONSE_FUNCTIONS_FOR_ATCI)
+        MAP_REQ_SYNC(1_0, SEND_ATCI_REQUEST)
+        MAP_REQ_SYNC(1_0, SET_RESPONSE_FUNCTIONS_MWI)
+        MAP_REQ_SYNC(1_0, SET_WFC_PROFILE)
+        MAP_REQ_SYNC(1_0, SET_WIFI_ASSOCIATED)
+        MAP_REQ_SYNC(1_0, SET_WIFI_SIGNAL_LEVEL)
+        MAP_REQ_SYNC(1_0, SET_LOCATION_INFO)
+        MAP_REQ_SYNC(1_0, ACKNOWLEDGE_LAST_INCOMING_GSM_SMS_EX)
         MTK_RADIO_EXT_IMS_CALL_1_0(MAP_REQ)
         MTK_RADIO_EXT_MTK_CALL_1_0(MAP_REQ)
     },
@@ -1357,7 +1385,10 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_1_0 = {
         IMS_RADIO_INDICATION_2_0(MAP_IND)
     },
     .mtk_resp_codes = { [0 ... MTK_RADIO_RESP_COUNT - 1] = -1 },
-    .mwi_ind_codes = { [0 ... MTK_RADIO_MWI_IND_COUNT - 1] = -1 },
+    .mwi_ind_codes = {
+        [0 ... MTK_RADIO_MWI_IND_COUNT - 1] = -1,
+        MTK_RADIO_MWI_IND_CODES_1_0(MAP_MWI_IND)
+    },
     .voice_req_codes = { [0 ... MTK_RADIO_VOICE_REQ_COUNT - 1] = -1 },
     .voice_resp_codes = { [0 ... MTK_RADIO_VOICE_RESP_COUNT - 1] = -1 },
     .voice_ind_codes = { [0 ... MTK_RADIO_VOICE_IND_COUNT - 1] = -1 },
@@ -1374,6 +1405,9 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_1_0 = {
     .set_wifi_enabled_args = mtk_radio_ext_hidl_set_wifi_enabled_args,
     .set_wifi_ip_address_args = mtk_radio_ext_hidl_legacy_set_wifi_ip_address_args,
     .strings_args = mtk_radio_ext_hidl_strings_args,
+    /* 1.0 takes them as 2.0 does */
+    .wifi_associated_args = mtk_radio_ext_hidl_2_0_wifi_associated_args,
+    .location_info_args = mtk_radio_ext_hidl_2_0_location_info_args,
     .conf_member_args = mtk_radio_ext_hidl_conf_member_args,
     .read_strings = mtk_radio_ext_hidl_read_strings,
     .read_ints = mtk_radio_ext_hidl_read_ints,

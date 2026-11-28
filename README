@@ -36,16 +36,17 @@ else wlan0 if there is one. The address comes from NetworkManager, or
 from ConnMan without it. The access point and the signal level only come
 from ConnMan.
 
-Over HIDL this needs mtkradioex 3.0; 1.x and 2.0 only get the Wi-Fi state
-and the address.
+Over HIDL this works with mtkradioex 1.x, 2.0 and 3.0. A 1.x modem is
+driven through the 1.0 methods, which already have all of it; the later
+1.x versions add nothing used here.
 
 AT commands
 -----------
 
 Each modem with the extension gets the org.ofono.mtk.AtCommand interface,
 with one method, SendCommand(string command) -> string response. It
-sends the command over the RIL's AT command channel (HIDL mtkradioex 2.0
-and 3.0, or AIDL IMtkRadioExModem). Only root may call it.
+sends the command over the RIL's AT command channel (HIDL mtkradioex 1.x,
+2.0 and 3.0, or AIDL IMtkRadioExModem). Only root may call it.
 
 The same method is also there under org.ofono.FuriLabs.AT, the name it
 had in FuriLabs' tree, for the tools that still call that (ofono2mm,
