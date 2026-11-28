@@ -204,6 +204,9 @@ mtk_ims_call_msg_type_to_state(
     switch (msg_type) {
     case CALL_INFO_MSG_TYPE_SETUP:
         return BINDER_EXT_CALL_STATE_INCOMING;
+    case CALL_INFO_MSG_TYPE_MO_CALL_ID_ASSIGN:
+        /* An outgoing call has its id, it may end before it rings */
+        return BINDER_EXT_CALL_STATE_DIALING;
     case CALL_INFO_MSG_TYPE_ALERT:
         return BINDER_EXT_CALL_STATE_ALERTING;
     case CALL_INFO_MSG_TYPE_CONNECTED:

@@ -188,6 +188,8 @@ test_states(void)
         BINDER_EXT_CALL_STATE state;
     } map[] = {
         { CALL_INFO_MSG_TYPE_SETUP, BINDER_EXT_CALL_STATE_INCOMING },
+        { CALL_INFO_MSG_TYPE_MO_CALL_ID_ASSIGN,
+            BINDER_EXT_CALL_STATE_DIALING },
         { CALL_INFO_MSG_TYPE_ALERT, BINDER_EXT_CALL_STATE_ALERTING },
         { CALL_INFO_MSG_TYPE_CONNECTED, BINDER_EXT_CALL_STATE_ACTIVE },
         { CALL_INFO_MSG_TYPE_HELD, BINDER_EXT_CALL_STATE_HOLDING },
@@ -206,7 +208,7 @@ test_states(void)
 
     /* Not a state we report */
     changes = 0;
-    test_radio_call_info(1, CALL_INFO_MSG_TYPE_MO_CALL_ID_ASSIGN, "111");
+    test_radio_call_info(1, (CallInfoMsgType)134, "111");
     g_assert_cmpint(changes, == ,0);
     teardown(ext);
 }
@@ -427,6 +429,43 @@ find_call(
         }
     }
     return NULL;
+}
+
+/* The Radon after a reboot: the dial got its id, then ended unanswered */
+static
+void
+test_dial_ends_before_ringing(void)
+{
+    BinderExtCall* ext = setup();
+    const BinderExtCallInfo* call;
+
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_MO_CALL_ID_ASSIGN,
+        "+31621489831");
+    g_assert_cmpint(changes, == ,1);
+    call = find_call(ext, 1);
+    g_assert(call);
+    g_assert_cmpint(call->state, == ,BINDER_EXT_CALL_STATE_DIALING);
+    g_assert(!(call->flags & BINDER_EXT_CALL_FLAG_INCOMING));
+    g_assert_cmpstr(call->number, == ,"+31621489831");
+
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_DISCONNECTED, "+31621489831");
+    g_assert_cmpint(disconnects, == ,1);
+    g_assert_cmpuint(count_calls(ext), == ,0);
+    teardown(ext);
+}
+
+/* A conference host gets its id the same way, and stays hidden */
+static
+void
+test_conference_host_id(void)
+{
+    BinderExtCall* ext = setup();
+
+    test_radio_call_info_mode(3, CALL_INFO_MSG_TYPE_MO_CALL_ID_ASSIGN, 22, "");
+    g_assert(find_call(ext, 3)->flags & BINDER_EXT_CALL_FLAG_MPTY);
+    g_assert_cmpint(find_call(ext, 3)->state, == ,
+        BINDER_EXT_CALL_STATE_DIALING);
+    teardown(ext);
 }
 
 /* What the BraX3 sends on a merge: a new host, then it takes both calls */
@@ -968,6 +1007,9 @@ main(
     g_test_add_func("/ims_call/direction", test_direction);
     g_test_add_func("/ims_call/states", test_states);
     g_test_add_func("/ims_call/disconnect", test_disconnect);
+    g_test_add_func("/ims_call/dial_ends_before_ringing",
+        test_dial_ends_before_ringing);
+    g_test_add_func("/ims_call/conference_host_id", test_conference_host_id);
     g_test_add_func("/ims_call/dial_ok", test_dial_ok);
     g_test_add_func("/ims_call/dial_errors", test_dial_errors);
     g_test_add_func("/ims_call/dial_submit_failure", test_dial_submit_failure);
