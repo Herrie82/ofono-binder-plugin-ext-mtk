@@ -434,6 +434,24 @@ test_ims_bearer(void)
     g_assert(!mtk_util_eireg_wifi(nr, G_N_ELEMENTS(nr)));
     g_assert(!mtk_util_eireg_wifi(sos, G_N_ELEMENTS(sos)));
     g_assert(!mtk_util_eireg_wifi(dereg, G_N_ELEMENTS(dereg)));
+
+    /* Radon: registered on LTE (5), then moved to Wi-Fi without a new
+     * imsRegistrationInfo, and back */
+    g_assert_cmpint(mtk_util_ims_capability_eireg(0x05, wifi,
+        G_N_ELEMENTS(wifi)), == ,0x15);
+    g_assert_cmpstr(mtk_util_ims_bearer(1, mtk_util_ims_capability_eireg(
+        0x05, wifi, G_N_ELEMENTS(wifi)), 1), == ,"wifi");
+    g_assert_cmpint(mtk_util_ims_capability_eireg(0x15, lte,
+        G_N_ELEMENTS(lte)), == ,0x05);
+    g_assert_cmpint(mtk_util_ims_capability_eireg(0x15, nr,
+        G_N_ELEMENTS(nr)), == ,0x05);
+    /* Not a normal registration, or too short: left alone */
+    g_assert_cmpint(mtk_util_ims_capability_eireg(0x05, sos,
+        G_N_ELEMENTS(sos)), == ,0x05);
+    g_assert_cmpint(mtk_util_ims_capability_eireg(0x15, dereg,
+        G_N_ELEMENTS(dereg)), == ,0x15);
+    g_assert_cmpint(mtk_util_ims_capability_eireg(0x05, wifi, 5), == ,0x05);
+    g_assert_cmpint(mtk_util_ims_capability_eireg(0x05, NULL, 7), == ,0x05);
 }
 
 static

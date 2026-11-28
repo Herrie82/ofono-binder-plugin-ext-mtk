@@ -148,6 +148,20 @@ mtk_util_ims_bearer(
     int eireg_wifi)
     G_GNUC_INTERNAL;
 
+/*
+ * The capability with bit 0x10 brought up to date by a +EIREG that
+ * reports a normal registration: set on Wi-Fi, cleared otherwise. The
+ * RIL sends imsRegistrationInfo only when IMS (re)registers, not on a
+ * handover between LTE and Wi-Fi that keeps the registration, so its
+ * 0x10 can be older than the +EIREG. Any other +EIREG leaves it as is.
+ */
+int
+mtk_util_ims_capability_eireg(
+    int capability,
+    const gint32* info,
+    gsize count)
+    G_GNUC_INTERNAL;
+
 /* Whether +EIREG (imsRegInfoInd) reports a normal registration on Wi-Fi */
 gboolean
 mtk_util_eireg_wifi(

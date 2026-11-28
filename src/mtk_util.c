@@ -488,6 +488,19 @@ mtk_util_ims_bearer(
     return (eireg_wifi < 0) ? "" : eireg_wifi ? "wifi" : "cellular";
 }
 
+int
+mtk_util_ims_capability_eireg(
+    int capability,
+    const gint32* info,
+    gsize count)
+{
+    /* reg_state, reg_type, ext_info, dereg_cause, ims_retry, rat... */
+    if (!info || count < 6 || info[0] != 1 || info[1] != 0) {
+        return capability;
+    }
+    return (info[5] == 1) ? (capability | 0x10) : (capability & ~0x10);
+}
+
 gboolean
 mtk_util_eireg_wifi(
     const gint32* info,

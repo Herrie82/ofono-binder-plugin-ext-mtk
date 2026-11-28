@@ -277,6 +277,9 @@ dbus_ext_handle_eireg(
 {
     if (self) {
         self->eireg_wifi = mtk_util_eireg_wifi(info, count) ? 1 : 0;
+        /* The newer of the two reports wins: see mtk_util.h */
+        self->capability = mtk_util_ims_capability_eireg(self->capability,
+            info, count);
         dbus_ext_update_bearer(self);
     }
 }
