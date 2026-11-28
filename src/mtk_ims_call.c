@@ -53,6 +53,7 @@ typedef struct mtk_ims_call {
     guint conf_id; /* the conference host, hidden as MPTY */
     guint32 joining; /* ids +ECONF added, the RIL drops them next */
     guint32 joined; /* ids kept as the conference's parties */
+    guint32 dialing; /* ids of dials not listed yet, +ECPI 130 */
     guint32 leaving; /* ids the RIL dropped mid-merge, +ECONF may follow */
     guint leave_timer;
     gint64 merge_until; /* a merge was asked for, it settles by then */
@@ -222,9 +223,6 @@ mtk_ims_call_msg_type_to_state(
     switch (msg_type) {
     case CALL_INFO_MSG_TYPE_SETUP:
         return BINDER_EXT_CALL_STATE_INCOMING;
-    case CALL_INFO_MSG_TYPE_MO_CALL_ID_ASSIGN:
-        /* An outgoing call has its id, it may end before it rings */
-        return BINDER_EXT_CALL_STATE_DIALING;
     case CALL_INFO_MSG_TYPE_ALERT:
         return BINDER_EXT_CALL_STATE_ALERTING;
     case CALL_INFO_MSG_TYPE_CONNECTED:
@@ -517,6 +515,15 @@ mtk_ims_call_handle_call_info(
     BinderExtCallInfo* call;
     BINDER_EXT_CALL_STATE state = mtk_ims_call_msg_type_to_state(msg_type);
 
+    if (msg_type == CALL_INFO_MSG_TYPE_MO_CALL_ID_ASSIGN) {
+        /*
+         * A dial got its id. It isn't listed yet: the modem may still
+         * move it to CS, where IRadio lists it and this list must not
+         * shadow it. Only an end before it's listed is ours to report.
+         */
+        self->dialing |= bit;
+        return;
+    }
     if (state == BINDER_EXT_CALL_STATE_INVALID) {
         /* Do not report unhandled call states to ofono */
         return;
@@ -532,9 +539,26 @@ mtk_ims_call_handle_call_info(
     }
     if (!call) {
         if (state == BINDER_EXT_CALL_STATE_DISCONNECTED) {
+            if (self->dialing & bit) {
+                /*
+                 * A dial that ended unanswered: oFono's core holds it as
+                 * dialing, show it to the plugin only to end it.
+                 */
+                self->dialing &= ~bit;
+                call = mtk_ims_call_info_new(call_id, call_mode, FALSE,
+                    number);
+                call->state = BINDER_EXT_CALL_STATE_DIALING;
+                g_ptr_array_add(self->calls, call);
+                g_signal_emit(self,
+                    mtk_ims_call_signals[SIGNAL_CALL_STATE_CHANGED], 0);
+                mtk_ims_call_drop(self, call);
+                g_signal_emit(self,
+                    mtk_ims_call_signals[SIGNAL_CALL_STATE_CHANGED], 0);
+            }
             /* Nothing to report for a call nobody has heard of */
             return;
         }
+        self->dialing &= ~bit;
         /* Only an incoming call starts with the setup message */
         call = mtk_ims_call_info_new(call_id, call_mode,
             msg_type == CALL_INFO_MSG_TYPE_SETUP, number);

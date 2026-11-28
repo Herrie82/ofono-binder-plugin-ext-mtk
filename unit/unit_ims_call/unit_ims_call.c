@@ -25,6 +25,7 @@ static int changes;
 static int disconnects;
 static BINDER_EXT_CALL_RESULT last_result;
 static BINDER_EXT_CALL_DISCONNECT_REASON last_reason;
+static BinderExtCallInfo seen; /* the first call listed at the last change */
 
 static RadioClient* const client = (RadioClient*)&completed;
 
@@ -53,7 +54,14 @@ on_changed(
     BinderExtCall* ext,
     void* user_data)
 {
+    const BinderExtCallInfo* const* calls = binder_ext_call_get_calls(ext);
+
     changes++;
+    if (calls[0]) {
+        seen = *calls[0];
+        seen.number = NULL;
+        seen.name = NULL;
+    }
 }
 
 static
@@ -188,8 +196,6 @@ test_states(void)
         BINDER_EXT_CALL_STATE state;
     } map[] = {
         { CALL_INFO_MSG_TYPE_SETUP, BINDER_EXT_CALL_STATE_INCOMING },
-        { CALL_INFO_MSG_TYPE_MO_CALL_ID_ASSIGN,
-            BINDER_EXT_CALL_STATE_DIALING },
         { CALL_INFO_MSG_TYPE_ALERT, BINDER_EXT_CALL_STATE_ALERTING },
         { CALL_INFO_MSG_TYPE_CONNECTED, BINDER_EXT_CALL_STATE_ACTIVE },
         { CALL_INFO_MSG_TYPE_HELD, BINDER_EXT_CALL_STATE_HOLDING },
@@ -206,9 +212,10 @@ test_states(void)
             map[i].state);
     }
 
-    /* Not a state we report */
+    /* Not states we report */
     changes = 0;
     test_radio_call_info(1, (CallInfoMsgType)134, "111");
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_MO_CALL_ID_ASSIGN, "111");
     g_assert_cmpint(changes, == ,0);
     teardown(ext);
 }
@@ -490,24 +497,75 @@ void
 test_dial_ends_before_ringing(void)
 {
     BinderExtCall* ext = setup();
-    const BinderExtCallInfo* call;
 
     test_radio_call_info(1, CALL_INFO_MSG_TYPE_MO_CALL_ID_ASSIGN,
         "+31621489831");
-    g_assert_cmpint(changes, == ,1);
-    call = find_call(ext, 1);
-    g_assert(call);
-    g_assert_cmpint(call->state, == ,BINDER_EXT_CALL_STATE_DIALING);
-    g_assert(!(call->flags & BINDER_EXT_CALL_FLAG_INCOMING));
-    g_assert_cmpstr(call->number, == ,"+31621489831");
+    g_assert_cmpint(changes, == ,0);
+    g_assert_cmpuint(count_calls(ext), == ,0);
 
+    /* Listed for the plugin to match oFono's dialing call, then ended */
+    memset(&seen, 0, sizeof(seen));
     test_radio_call_info(1, CALL_INFO_MSG_TYPE_DISCONNECTED, "+31621489831");
+    g_assert_cmpint(seen.call_id, == ,1);
+    g_assert_cmpint(seen.state, == ,BINDER_EXT_CALL_STATE_DIALING);
+    g_assert(!(seen.flags & BINDER_EXT_CALL_FLAG_INCOMING));
+    g_assert(seen.flags & BINDER_EXT_CALL_FLAG_IMS);
+    g_assert_cmpint(changes, == ,2);
     g_assert_cmpint(disconnects, == ,1);
     g_assert_cmpuint(count_calls(ext), == ,0);
+
+    /* Once only */
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_DISCONNECTED, "+31621489831");
+    g_assert_cmpint(disconnects, == ,1);
+    g_assert_cmpint(changes, == ,2);
     teardown(ext);
 }
 
-/* A conference host gets its id the same way, and stays hidden */
+/*
+ * The Radon with IMS over Wi-Fi gone stale: the dial got its id, then
+ * the modem redialled it over CS, where IRadio lists it. Nothing here
+ * may shadow that call; IMS never reports its end.
+ */
+static
+void
+test_dial_moved_to_cs(void)
+{
+    BinderExtCall* ext = setup();
+
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_MO_CALL_ID_ASSIGN,
+        "+31644753302");
+    g_assert_cmpuint(count_calls(ext), == ,0);
+    g_assert_cmpint(changes, == ,0);
+    teardown(ext);
+}
+
+/* A dial that rings is an ordinary call: its end is the usual one */
+static
+void
+test_dial_rings(void)
+{
+    BinderExtCall* ext = setup();
+
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_MO_CALL_ID_ASSIGN, "222");
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_ALERT, "222");
+    g_assert_cmpint(changes, == ,1);
+    g_assert_cmpint(find_call(ext, 1)->state, == ,
+        BINDER_EXT_CALL_STATE_ALERTING);
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_DISCONNECTED, "222");
+    g_assert_cmpint(disconnects, == ,1);
+    g_assert_cmpint(changes, == ,2);
+    g_assert_cmpuint(count_calls(ext), == ,0);
+
+    /* Its id taken over by an incoming call, which ends unanswered */
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_SETUP, "333");
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_DISCONNECTED, "333");
+    g_assert_cmpint(disconnects, == ,2);
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_DISCONNECTED, "333");
+    g_assert_cmpint(disconnects, == ,2);
+    teardown(ext);
+}
+
+/* A conference host gets its id the same way, and shows once connected */
 static
 void
 test_conference_host_id(void)
@@ -515,9 +573,9 @@ test_conference_host_id(void)
     BinderExtCall* ext = setup();
 
     test_radio_call_info_mode(3, CALL_INFO_MSG_TYPE_MO_CALL_ID_ASSIGN, 22, "");
+    g_assert(!find_call(ext, 3));
+    test_radio_call_info_mode(3, CALL_INFO_MSG_TYPE_CONNECTED, 22, "");
     g_assert(find_call(ext, 3)->flags & BINDER_EXT_CALL_FLAG_MPTY);
-    g_assert_cmpint(find_call(ext, 3)->state, == ,
-        BINDER_EXT_CALL_STATE_DIALING);
     teardown(ext);
 }
 
@@ -1064,6 +1122,8 @@ main(
     g_test_add_func("/ims_call/dial_ends_before_ringing",
         test_dial_ends_before_ringing);
     g_test_add_func("/ims_call/conference_host_id", test_conference_host_id);
+    g_test_add_func("/ims_call/dial_moved_to_cs", test_dial_moved_to_cs);
+    g_test_add_func("/ims_call/dial_rings", test_dial_rings);
     g_test_add_func("/ims_call/dial_ok", test_dial_ok);
     g_test_add_func("/ims_call/dial_errors", test_dial_errors);
     g_test_add_func("/ims_call/dial_submit_failure", test_dial_submit_failure);
