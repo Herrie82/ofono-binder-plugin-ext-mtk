@@ -162,6 +162,26 @@ mtk_util_ims_capability_eireg(
     gsize count)
     G_GNUC_INTERNAL;
 
+/*
+ * What a callRatIndication says about the IMS bearer: 1 for a call over
+ * IMS on Wi-Fi, 0 for one over IMS on LTE, -1 when it says nothing about
+ * it (a circuit-switched call, an unknown domain or RAT). A call goes
+ * over the bearer IMS is registered on, and after an oFono restart this
+ * comes before the next +EIREG does.
+ */
+int
+mtk_util_call_rat_wifi(
+    int domain,
+    int rat)
+    G_GNUC_INTERNAL;
+
+/* The capability with bit 0x10 set (wifi) or cleared (not) */
+int
+mtk_util_ims_capability_wifi(
+    int capability,
+    gboolean wifi)
+    G_GNUC_INTERNAL;
+
 /* Whether +EIREG (imsRegInfoInd) reports a normal registration on Wi-Fi */
 gboolean
 mtk_util_eireg_wifi(

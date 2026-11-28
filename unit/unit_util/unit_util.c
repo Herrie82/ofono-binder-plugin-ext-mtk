@@ -452,6 +452,24 @@ test_ims_bearer(void)
         G_N_ELEMENTS(dereg)), == ,0x15);
     g_assert_cmpint(mtk_util_ims_capability_eireg(0x05, wifi, 5), == ,0x05);
     g_assert_cmpint(mtk_util_ims_capability_eireg(0x05, NULL, 7), == ,0x05);
+
+    /* callRatIndication: IMS on Wi-Fi, IMS on LTE, and nothing to say */
+    g_assert_cmpint(mtk_util_call_rat_wifi(1, 2), == ,1);
+    g_assert_cmpint(mtk_util_call_rat_wifi(1, 1), == ,0);
+    g_assert_cmpint(mtk_util_call_rat_wifi(0, 2), == ,-1);
+    g_assert_cmpint(mtk_util_call_rat_wifi(0, 1), == ,-1);
+    g_assert_cmpint(mtk_util_call_rat_wifi(1, 0), == ,-1);
+    g_assert_cmpint(mtk_util_call_rat_wifi(1, 3), == ,-1);
+    g_assert_cmpint(mtk_util_call_rat_wifi(2, 2), == ,-1);
+    /* brax3 after an oFono restart: registered (21), no +EIREG yet, then
+     * a call over Wi-Fi */
+    g_assert_cmpstr(mtk_util_ims_bearer(1, mtk_util_ims_capability_wifi(21,
+        TRUE), mtk_util_call_rat_wifi(1, 2)), == ,"wifi");
+    g_assert_cmpstr(mtk_util_ims_bearer(1, mtk_util_ims_capability_wifi(21,
+        FALSE), mtk_util_call_rat_wifi(1, 1)), == ,"cellular");
+    g_assert_cmpint(mtk_util_ims_capability_wifi(0x05, TRUE), == ,0x15);
+    g_assert_cmpint(mtk_util_ims_capability_wifi(0x15, FALSE), == ,0x05);
+    g_assert_cmpint(mtk_util_ims_capability_wifi(0x15, TRUE), == ,0x15);
 }
 
 static

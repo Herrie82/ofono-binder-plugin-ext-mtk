@@ -858,6 +858,7 @@ mtk_radio_ext_aidl_handle_call_rat_indication(
     DBG("%s: Call RAT (callRatIndication): domain: %d (%s), rat: %d (%s)", self->slot,
         domain, domain == 0 ? "CS" : (domain == 1 ? "IMS" : "Unknown"),
         rat, rat == 1 ? "LTE" : (rat == 2 ? "Wifi" : "Unknown"));
+    dbus_ext_handle_call_rat(self->dbus, domain, rat);
     return TRUE;
 }
 

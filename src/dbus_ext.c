@@ -284,6 +284,28 @@ dbus_ext_handle_eireg(
     }
 }
 
+/*
+ * A call over IMS says which bearer IMS is on, like +EIREG, and is the
+ * newer report when it comes: after an oFono restart the modem sends
+ * +EIREG only on its next change, and Bearer stayed "" while calls went
+ * over Wi-Fi (brax3, 28 Nov 2026).
+ */
+void
+dbus_ext_handle_call_rat(
+    DBusExt* self,
+    int domain,
+    int rat)
+{
+    const int wifi = mtk_util_call_rat_wifi(domain, rat);
+
+    if (self && wifi >= 0) {
+        self->eireg_wifi = wifi;
+        self->capability = mtk_util_ims_capability_wifi(self->capability,
+            wifi);
+        dbus_ext_update_bearer(self);
+    }
+}
+
 static
 void
 dbus_ext_modem_update(

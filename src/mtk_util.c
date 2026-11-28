@@ -498,7 +498,27 @@ mtk_util_ims_capability_eireg(
     if (!info || count < 6 || info[0] != 1 || info[1] != 0) {
         return capability;
     }
-    return (info[5] == 1) ? (capability | 0x10) : (capability & ~0x10);
+    return mtk_util_ims_capability_wifi(capability, info[5] == 1);
+}
+
+int
+mtk_util_ims_capability_wifi(
+    int capability,
+    gboolean wifi)
+{
+    return wifi ? (capability | 0x10) : (capability & ~0x10);
+}
+
+int
+mtk_util_call_rat_wifi(
+    int domain,
+    int rat)
+{
+    /* domain: 0 CS, 1 IMS; rat: 1 LTE, 2 Wi-Fi */
+    if (domain != 1) {
+        return -1;
+    }
+    return (rat == 2) ? 1 : (rat == 1) ? 0 : -1;
 }
 
 gboolean

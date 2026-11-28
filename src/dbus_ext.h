@@ -64,6 +64,12 @@ dbus_ext_handle_eireg(
     const gint32* info,
     gsize count);
 
+void
+dbus_ext_handle_call_rat(
+    DBusExt* self,
+    int domain,
+    int rat);
+
 #endif /* DBUS_EXT_H */
 
 /*
