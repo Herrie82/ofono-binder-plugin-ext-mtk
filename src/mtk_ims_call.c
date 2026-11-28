@@ -1037,12 +1037,15 @@ mtk_ims_call_hangup_submit(
 
     /*
      * No per-call IMS hangup, and hanging up all is only right for a
-     * single call or the conference. Zero makes the caller hang up this
-     * call by id; not after hanging up all, as that second hangup finds
-     * the call gone and fails the whole request.
+     * single call or the conference, or a dial not listed yet when
+     * there's nothing else. Zero makes the caller hang up this call by
+     * id; not after hanging up all, as that second hangup finds the
+     * call gone and fails the whole request.
      */
-    if (self->calls->len == 1 || (self->conf_id && self->calls->len ==
-        1 + (guint)__builtin_popcount(self->joined))) {
+    if ((self->calls->len == 1 && mtk_ims_call_find(self, call_id)) ||
+        (self->conf_id && self->calls->len ==
+        1 + (guint)__builtin_popcount(self->joined)) ||
+        (!self->calls->len && (self->dialing & CALL_BIT(call_id)))) {
         result_req->ref_count++;
         result_req->radio_ext_id = mtk_radio_ext_hangup_all(self->radio_ext,
             mtk_ims_call_radio_ext_complete,

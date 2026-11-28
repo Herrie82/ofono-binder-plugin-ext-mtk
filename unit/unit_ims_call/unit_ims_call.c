@@ -539,6 +539,37 @@ test_dial_moved_to_cs(void)
     teardown(ext);
 }
 
+/*
+ * A dial not listed yet is the plugin's to hang up all the same: on the
+ * Radon an IMS dial that never rang couldn't be ended. Over HIDL that's
+ * hangupAll, as long as no other call is there to take down with it.
+ */
+static
+void
+test_dial_hangup_before_ringing(void)
+{
+    BinderExtCall* ext = setup();
+
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_MO_CALL_ID_ASSIGN, "222");
+    g_assert_cmpuint(count_calls(ext), == ,0);
+    g_assert_cmpuint(hangup(ext, 1), != ,0);
+    g_assert_cmpint(test_radio.hangup_all, == ,1);
+    test_radio_complete(0, 0);
+    g_assert_cmpint(completed, == ,1);
+    g_assert_cmpint(last_result, == ,BINDER_EXT_CALL_RESULT_OK);
+
+    /* No dial of that id, or another call up: by id, not all */
+    g_assert_cmpuint(hangup(ext, 2), == ,0);
+    test_radio_call_info(3, CALL_INFO_MSG_TYPE_HELD, "333");
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_MO_CALL_ID_ASSIGN, "444");
+    g_assert_cmpuint(hangup(ext, 2), == ,0);
+    test_radio_call_info(4, CALL_INFO_MSG_TYPE_ACTIVE, "555");
+    g_assert_cmpuint(hangup(ext, 2), == ,0);
+    g_assert_cmpint(test_radio.hangup_all, == ,1);
+    g_assert(!test_radio_pending());
+    teardown(ext);
+}
+
 /* A dial that rings is an ordinary call: its end is the usual one */
 static
 void
@@ -1475,6 +1506,8 @@ main(
     g_test_add_func("/ims_call/conference_host_id", test_conference_host_id);
     g_test_add_func("/ims_call/dial_moved_to_cs", test_dial_moved_to_cs);
     g_test_add_func("/ims_call/dial_rings", test_dial_rings);
+    g_test_add_func("/ims_call/dial_hangup_before_ringing",
+        test_dial_hangup_before_ringing);
     g_test_add_func("/ims_call/dial_ok", test_dial_ok);
     g_test_add_func("/ims_call/dial_errors", test_dial_errors);
     g_test_add_func("/ims_call/dial_submit_failure", test_dial_submit_failure);
