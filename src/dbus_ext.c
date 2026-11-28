@@ -27,7 +27,13 @@
 
 #include <string.h>
 
-#define AT_COMMAND_INTERFACE OFONO_SERVICE ".FuriLabs.AT"
+#define AT_COMMAND_INTERFACE OFONO_SERVICE ".mtk.AtCommand"
+/*
+ * The name this interface had in FuriLabs' tree, which their ofono2mm
+ * and other tools still call. Kept as an alias of the same methods, so
+ * those keep working with this one; new users take the name above.
+ */
+#define AT_COMMAND_INTERFACE_COMPAT OFONO_SERVICE ".FuriLabs.AT"
 #define IMS_INTERFACE OFONO_SERVICE ".mtk.IpMultimediaSystem"
 #define IMS_BEARER "Bearer"
 #define IMS_WFC_PREFERENCE "WfcPreference"
@@ -344,6 +350,8 @@ dbus_ext_modem_update(
             /* The old modem may be gone, don't touch it */
             g_dbus_unregister_interface(conn, self->path,
                 AT_COMMAND_INTERFACE);
+            g_dbus_unregister_interface(conn, self->path,
+                AT_COMMAND_INTERFACE_COMPAT);
             g_dbus_unregister_interface(conn, self->path, IMS_INTERFACE);
             self->modem = NULL;
         }
@@ -353,6 +361,15 @@ dbus_ext_modem_update(
                 NULL, self, NULL)) {
                 ofono_modem_add_interface(modem, AT_COMMAND_INTERFACE);
                 self->modem = modem;
+                if (g_dbus_register_interface(conn, self->path,
+                    AT_COMMAND_INTERFACE_COMPAT, at_command_methods,
+                    at_command_signals, NULL, self, NULL)) {
+                    ofono_modem_add_interface(modem,
+                        AT_COMMAND_INTERFACE_COMPAT);
+                } else {
+                    DBG("Failed to register %s",
+                        AT_COMMAND_INTERFACE_COMPAT);
+                }
             } else {
                 DBG("Failed to register AT command interface");
             }
@@ -429,10 +446,14 @@ dbus_ext_free(
             g_dbus_unregister_interface(ofono_dbus_get_connection(),
                 self->path, AT_COMMAND_INTERFACE);
             g_dbus_unregister_interface(ofono_dbus_get_connection(),
+                self->path, AT_COMMAND_INTERFACE_COMPAT);
+            g_dbus_unregister_interface(ofono_dbus_get_connection(),
                 self->path, IMS_INTERFACE);
             if (self->watch->modem == self->modem) {
                 ofono_modem_remove_interface(self->modem,
                     AT_COMMAND_INTERFACE);
+                ofono_modem_remove_interface(self->modem,
+                    AT_COMMAND_INTERFACE_COMPAT);
                 ofono_modem_remove_interface(self->modem, IMS_INTERFACE);
             }
         }

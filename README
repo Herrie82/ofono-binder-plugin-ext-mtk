@@ -42,7 +42,11 @@ and the address.
 AT commands
 -----------
 
-Each modem with the extension gets the org.ofono.FuriLabs.AT interface,
+Each modem with the extension gets the org.ofono.mtk.AtCommand interface,
 with one method, SendCommand(string command) -> string response. It
-sends the command over the RIL's AT command channel (HIDL mtkradioex 3.0,
-or AIDL IMtkRadioExModem). Only root may call it.
+sends the command over the RIL's AT command channel (HIDL mtkradioex 2.0
+and 3.0, or AIDL IMtkRadioExModem). Only root may call it.
+
+The same method is also there under org.ofono.FuriLabs.AT, the name it
+had in FuriLabs' tree, for the tools that still call that (ofono2mm,
+among others). New code should use org.ofono.mtk.AtCommand.
