@@ -50,10 +50,15 @@
     c(10, ON_WIFI_PDN_OOS) \
     c(11, ON_WIFI_LOCK)
 
-/* c(req, resp, callName, CALL_NAME) */
+/*
+ * c(req, resp, callName, CALL_NAME). 1.0's IMtkRadioExResponse has no
+ * answer to these: the RIL gives them on IMwiRadioResponse (1, 5), and
+ * nothing waits for them (they go out untracked), so mtk_resp_codes stays
+ * empty.
+ */
 #define MTK_RADIO_EXT_MTK_CALL_1_0(c) \
     c(140, 1, setWifiEnabled, SET_WIFI_ENABLED) \
-    c(143, 4, setWifiIpAddress, SET_WIFI_IP_ADDRESS)
+    c(143, 5, setWifiIpAddress, SET_WIFI_IP_ADDRESS)
 
 /* c(req, resp, callName, CALL_NAME) */
 #define MTK_RADIO_EXT_IMS_CALL_1_0(c) \

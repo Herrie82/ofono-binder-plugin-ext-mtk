@@ -88,7 +88,6 @@ struct mtk_radio_ext_iface {
     const char* atci_response_iface;
     const char* atci_indication_iface;
     /* setResponseFunctionsForAtci is oneway (1.0), else it is answered */
-    gboolean atci_setup_oneway;
     const char* mwi_response_iface;
     const char* mwi_indication_iface;
     const char* voice_iface;

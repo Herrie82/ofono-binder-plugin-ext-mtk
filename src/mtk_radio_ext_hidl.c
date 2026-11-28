@@ -345,7 +345,7 @@ mtk_radio_ext_hidl_3_0_set_wifi_ip_address_args(
         ipv4Addr,
         "",
         ipv4PrefixLen,
-        "",
+        "0", /* ipv6PrefixLen, a number as MediaTek's MwiRIL sends it */
         ipv4Gateway,
         "",
         dnsCount,
@@ -1261,15 +1261,12 @@ mtk_radio_ext_hidl_init_atci(
     mtk_radio_ext_log_req(self, MTK_AIDL_NONE, code, 0);
     mtk_radio_ext_dump_request(req);
     /*
-     * The stub turns down a call whose oneway flag differs from the
-     * method's, with UNKNOWN_ERROR and before the RIL sees it.
+     * oneway in every HIDL version (1.0 and 2.0 vendor proxies, 3.0
+     * MediaTek's Java). A stub may turn down a call whose oneway flag
+     * differs from the method's, with UNKNOWN_ERROR and before the RIL
+     * sees it: the Titan's 1.0 one does, the Mindset's 2.0 one does not.
      */
-    if (self->iface->atci_setup_oneway) {
-        status = gbinder_client_transact_sync_oneway(self->client, code, req);
-    } else {
-        gbinder_remote_reply_unref(gbinder_client_transact_sync_reply(
-            self->client, code, req, &status));
-    }
+    status = gbinder_client_transact_sync_oneway(self->client, code, req);
     DBG("HIDL setResponseFunctionsForAtci status %d", status);
     gbinder_local_request_unref(req);
 
@@ -1367,8 +1364,6 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_1_0 = {
     .mtk_indication_iface = MTK_RADIO_MTK_INDICATION_1_0,
     .atci_response_iface = MTK_RADIO_ATCI_RESPONSE_1_0,
     .atci_indication_iface = MTK_RADIO_ATCI_INDICATION_1_0,
-    /* oneway in 1.0, as sendAtciRequest is (the vendor proxy's flags) */
-    .atci_setup_oneway = TRUE,
     .mwi_response_iface = MTK_RADIO_MWI_RESPONSE_1_0,
     .mwi_indication_iface = MTK_RADIO_MWI_INDICATION_1_0,
     .voice_iface = NULL,

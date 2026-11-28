@@ -381,9 +381,18 @@ test_hidl_3_0_codes(void)
     const MtkRadioExtIface* iface = &mtk_radio_ext_iface_hidl_3_0;
 
     test_check_codes(iface, test_codes_3_0, G_N_ELEMENTS(test_codes_3_0));
-    /* 3.0's setImsRegistrationReport is another number, not tried yet */
+    /* MediaTek's 3.0 Java proxy and stub */
     g_assert_cmpint(iface->req_codes[MTK_RADIO_REQ_SET_IMS_REGISTRATION_REPORT],
-        == ,-1);
+        == ,29);
+    g_assert_cmpstr(iface->req_name(29, MTK_AIDL_NONE), == ,
+        "setImsRegistrationReport");
+    g_assert_cmpint(iface->resp_codes[IMS_RADIO_RESP_SET_IMS_REGISTRATION_REPORT],
+        == ,28);
+    /* IMtkRadioExResponse@3.0 sendWifiEnabledResponse, sendWifiIpAddressResponse */
+    g_assert_cmpint(iface->mtk_resp_codes[MTK_RADIO_RESP_SET_WIFI_ENABLED],
+        == ,123);
+    g_assert_cmpint(iface->mtk_resp_codes[MTK_RADIO_RESP_SET_WIFI_IP_ADDRESS],
+        == ,125);
     test_check_mwi_ind_codes(iface);
     /* 3.0 takes vec<string>s, as the generic code writes them */
     g_assert(!iface->wifi_associated_args);
@@ -417,9 +426,6 @@ test_hidl_1_0_codes(void)
         mtk_radio_ext_iface_hidl_2_0.wifi_associated_args);
     g_assert(iface->location_info_args ==
         mtk_radio_ext_iface_hidl_2_0.location_info_args);
-    /* oneway in 1.0 only; 2.0 answers it (Titan Pocket) */
-    g_assert(iface->atci_setup_oneway);
-    g_assert(!mtk_radio_ext_iface_hidl_2_0.atci_setup_oneway);
 }
 
 static
@@ -511,6 +517,31 @@ test_hidl_3_0_strings(void)
     test_assert_string(3, "ab");
 }
 
+static
+void
+test_hidl_3_0_wifi_ip_address(void)
+{
+    test_write(mtk_radio_ext_iface_hidl_3_0.set_wifi_ip_address_args,
+        "wlan0", "192.168.1.2", "24", "192.168.1.1", "1", "192.168.1.1");
+
+    /*
+     * As MediaTek's MwiRIL fills it: ifName, ipv4Addr, ipv6Addr,
+     * ipv4PrefixLen, ipv6PrefixLen, ipv4Gateway, ipv6Gateway, dnsCount,
+     * dnsAddresses, the prefix lengths and the count as numbers
+     */
+    g_assert_cmpuint(test_args->len, == ,10);
+    test_assert_int(0, 9);
+    test_assert_string(1, "wlan0");
+    test_assert_string(2, "192.168.1.2");
+    test_assert_string(3, "");
+    test_assert_string(4, "24");
+    test_assert_string(5, "0");
+    test_assert_string(6, "192.168.1.1");
+    test_assert_string(7, "");
+    test_assert_string(8, "1");
+    test_assert_string(9, "192.168.1.1");
+}
+
 #define TEST_(name) "/iface/" name
 
 int main(int argc, char* argv[])
@@ -530,6 +561,8 @@ int main(int argc, char* argv[])
     g_test_add_func(TEST_("hidl_2_0_location_info"),
         test_hidl_2_0_location_info);
     g_test_add_func(TEST_("hidl_3_0_strings"), test_hidl_3_0_strings);
+    g_test_add_func(TEST_("hidl_3_0_wifi_ip_address"),
+        test_hidl_3_0_wifi_ip_address);
     ret = g_test_run();
     test_args_free();
     return ret;
