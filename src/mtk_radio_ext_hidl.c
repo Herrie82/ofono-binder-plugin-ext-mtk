@@ -838,6 +838,54 @@ mtk_radio_ext_hidl_handle_econf_result(
     return TRUE;
 }
 
+/* imsConferenceInfoIndication(type, vec<ImsConfParticipant>) */
+G_STATIC_ASSERT(sizeof(ImsConfParticipant) == 80);
+static gboolean
+mtk_radio_ext_hidl_handle_conf_info(
+    MtkRadioExt* self,
+    const GBinderReader* args)
+{
+    GBinderReader reader;
+    gsize count = 0;
+    const ImsConfParticipant* parties;
+    const GBinderHidlString** strings;
+    const char** addrs;
+    const char** statuses;
+
+    gbinder_reader_copy(&reader, args);
+    parties = gbinder_reader_read_hidl_type_vec(&reader, ImsConfParticipant,
+        &count);
+    if (!parties && count) {
+        DBG("%s: failed to parse imsConferenceInfoIndication", self->slot);
+        return TRUE;
+    }
+    strings = g_new0(const GBinderHidlString*, count * 5 + 1);
+    for (gsize i = 0; i < count; i++) {
+        strings[i * 5] = &parties[i].user_addr;
+        strings[i * 5 + 1] = &parties[i].end_point;
+        strings[i * 5 + 2] = &parties[i].entity;
+        strings[i * 5 + 3] = &parties[i].display_text;
+        strings[i * 5 + 4] = &parties[i].status;
+    }
+    if (!mtk_radio_ext_hidl_strings_valid(&reader, strings, count * 5)) {
+        ofono_warn("%s: malformed imsConferenceInfoIndication", self->slot);
+        g_free(strings);
+        return TRUE;
+    }
+    g_free(strings);
+
+    addrs = g_new0(const char*, count + 1);
+    statuses = g_new0(const char*, count + 1);
+    for (gsize i = 0; i < count; i++) {
+        addrs[i] = parties[i].user_addr.data.str;
+        statuses[i] = parties[i].status.data.str;
+    }
+    mtk_radio_ext_emit_conf_info(self, addrs, statuses, (guint)count);
+    g_free(addrs);
+    g_free(statuses);
+    return TRUE;
+}
+
 static gboolean
 mtk_radio_ext_hidl_handle_ims_registration_info(
     MtkRadioExt* self,
@@ -972,6 +1020,8 @@ mtk_radio_ext_hidl_handle_ims_indication(
         return mtk_radio_ext_hidl_handle_ims_registration_info(self, args);
     case IMS_RADIO_IND_ECONF_RESULT_INDICATION:
         return mtk_radio_ext_hidl_handle_econf_result(self, args);
+    case IMS_RADIO_IND_IMS_CONFERENCE_INFO_INDICATION:
+        return mtk_radio_ext_hidl_handle_conf_info(self, args);
     case IMS_RADIO_IND_SPEECH_CODEC_INFO_INDICATION:
         return mtk_radio_ext_hidl_handle_speech_codec_info_indication(self, args);
     case IMS_RADIO_IND_IMS_CFG_FEATURE_CHANGED:

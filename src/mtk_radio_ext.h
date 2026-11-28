@@ -59,6 +59,15 @@ typedef void (*MtkRadioExtEconfFunc)(
     gboolean added,
     void* user_data);
 
+/*
+ * The parties still in the conference, by user_addr, NULL terminated,
+ * from imsConferenceInfoIndication. Those that left aren't in it.
+ */
+typedef void (*MtkRadioExtConfInfoFunc)(
+    MtkRadioExt* radio,
+    const char* const* parties,
+    void* user_data);
+
 typedef void (*MtkRadioExtSmsReportFunc)(
     MtkRadioExt* radio,
     const void* pdu,
@@ -271,6 +280,12 @@ gulong
 mtk_radio_ext_add_econf_handler(
     MtkRadioExt* self,
     MtkRadioExtEconfFunc handler,
+    void* user_data);
+
+gulong
+mtk_radio_ext_add_conf_info_handler(
+    MtkRadioExt* self,
+    MtkRadioExtConfInfoFunc handler,
     void* user_data);
 
 gulong

@@ -490,6 +490,134 @@ test_conference(void)
     teardown(ext);
 }
 
+/* Two calls merged on the BraX3: host 3, parties 1 and 2 */
+static
+BinderExtCall*
+setup_conference(void)
+{
+    BinderExtCall* ext = setup_with(TRUE);
+
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_HELD, "+31621489831");
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_ACTIVE, "0644753302");
+    test_radio_call_info_mode(3, CALL_INFO_MSG_TYPE_CONNECTED, 22, "");
+    test_radio_econf(3, 1, TRUE);
+    test_radio_econf(3, 2, TRUE);
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_DISCONNECTED, "+31621489831");
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_DISCONNECTED, "0644753302");
+    g_assert_cmpuint(count_calls(ext), == ,3);
+    g_assert_cmpint(disconnects, == ,0);
+    return ext;
+}
+
+/* A party hangs up: no +ECONF, the server's list just leaves it out */
+static
+void
+test_conference_party_leaves(void)
+{
+    static const char* both[] = { "+31621489831", "+31644753302", NULL };
+    static const char* one[] = { "sip:+31621489831@ims.example;user=phone",
+        NULL };
+    BinderExtCall* ext = setup_conference();
+
+    /* Everyone still there: nothing changes */
+    changes = 0;
+    test_radio_conf_info(both);
+    g_assert_cmpint(disconnects, == ,0);
+    g_assert_cmpint(changes, == ,0);
+    g_assert_cmpuint(count_calls(ext), == ,3);
+
+    test_radio_conf_info(one);
+    g_assert_cmpint(disconnects, == ,1);
+    g_assert_cmpint(changes, == ,1);
+    g_assert(!find_call(ext, 2));
+    g_assert(find_call(ext, 1));
+    g_assert(find_call(ext, 3));
+
+    /* The RIL may reuse the id for a call of its own, not a party */
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_SETUP, "+31600000002");
+    g_assert_cmpint(disconnects, == ,1);
+
+    /* The one left still follows the host and ends with it */
+    test_radio_call_info_mode(3, CALL_INFO_MSG_TYPE_DISCONNECTED, 22, "");
+    g_assert_cmpint(disconnects, == ,3);
+    g_assert_cmpuint(count_calls(ext), == ,1);
+    g_assert_cmpstr(find_call(ext, 2)->number, == ,"+31600000002");
+    teardown(ext);
+}
+
+/* Lists that say nothing about our parties leave them alone */
+static
+void
+test_conference_party_unknown(void)
+{
+    static const char* stranger[] = { "+31621489831", "+31699999999", NULL };
+    static const char* name[] = { "sip:alice@ims.example", NULL };
+    static const char* none[] = { NULL };
+    static const char* other_call[] = { "+31621489831", "+31600000005",
+        NULL };
+    BinderExtCall* ext = setup_conference();
+
+    /* A call of its own, outside the conference, isn't a party */
+    test_radio_call_info(5, CALL_INFO_MSG_TYPE_HELD, "+31600000005");
+    test_radio_conf_info(other_call);
+    g_assert_cmpint(disconnects, == ,0);
+    g_assert(find_call(ext, 2));
+    test_radio_call_info(5, CALL_INFO_MSG_TYPE_DISCONNECTED, "+31600000005");
+    g_assert_cmpint(disconnects, == ,1);
+
+    test_radio_conf_info(stranger);
+    test_radio_conf_info(name);
+    test_radio_conf_info(none);
+    test_radio_conf_info(NULL);
+    g_assert_cmpint(disconnects, == ,1);
+    g_assert_cmpuint(count_calls(ext), == ,3);
+    teardown(ext);
+}
+
+/* A hidden caller can't be found in the list, so it stays */
+static
+void
+test_conference_party_hidden(void)
+{
+    static const char* one[] = { "+31621489831", NULL };
+    BinderExtCall* ext = setup_with(TRUE);
+
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_HELD, "+31621489831");
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_ACTIVE, "");
+    test_radio_call_info_mode(3, CALL_INFO_MSG_TYPE_CONNECTED, 22, "");
+    test_radio_econf(3, 1, TRUE);
+    test_radio_econf(3, 2, TRUE);
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_DISCONNECTED, "+31621489831");
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_DISCONNECTED, "");
+
+    test_radio_conf_info(one);
+    g_assert_cmpint(disconnects, == ,0);
+    g_assert(find_call(ext, 2));
+    teardown(ext);
+}
+
+/* Before anyone has joined, a list drops nothing */
+static
+void
+test_conference_party_joining(void)
+{
+    static const char* one[] = { "+31621489831", NULL };
+    BinderExtCall* ext = setup_with(TRUE);
+
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_HELD, "+31621489831");
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_ACTIVE, "+31644753302");
+    test_radio_call_info_mode(3, CALL_INFO_MSG_TYPE_CONNECTED, 22, "");
+    test_radio_econf(3, 1, TRUE);
+    test_radio_econf(3, 2, TRUE);
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_DISCONNECTED, "+31621489831");
+
+    /* 2 is still joining, 1 has joined and is listed */
+    test_radio_conf_info(one);
+    g_assert_cmpint(disconnects, == ,0);
+    g_assert(find_call(ext, 2));
+    teardown(ext);
+}
+
 /* No per-call hangup over HIDL, a party takes the whole conference down */
 static
 void
@@ -572,5 +700,13 @@ main(
     g_test_add_func("/ims_call/hidl_fallbacks", test_hidl_fallbacks);
     g_test_add_func("/ims_call/conference", test_conference);
     g_test_add_func("/ims_call/hidl_conference", test_hidl_conference);
+    g_test_add_func("/ims_call/conference_party_leaves",
+        test_conference_party_leaves);
+    g_test_add_func("/ims_call/conference_party_unknown",
+        test_conference_party_unknown);
+    g_test_add_func("/ims_call/conference_party_joining",
+        test_conference_party_joining);
+    g_test_add_func("/ims_call/conference_party_hidden",
+        test_conference_party_hidden);
     return g_test_run();
 }

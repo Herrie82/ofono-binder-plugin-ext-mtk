@@ -129,6 +129,13 @@ mtk_radio_ext_emit_econf(
     const char* joined_call_id) G_GNUC_INTERNAL;
 
 void
+mtk_radio_ext_emit_conf_info(
+    MtkRadioExt* self,
+    const char* const* user_addrs,
+    const char* const* statuses,
+    guint count) G_GNUC_INTERNAL;
+
+void
 mtk_radio_ext_emit_sms_status_report(
     MtkRadioExt* self,
     const void* pdu,

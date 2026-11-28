@@ -442,6 +442,54 @@ test_econf(void)
     g_assert(!mtk_util_parse_econf("3", NULL, "0", "1", &conf, &call, &added));
 }
 
+static
+void
+test_conf_party(void)
+{
+    g_assert(mtk_util_conf_party_gone("disconnected"));
+    g_assert(mtk_util_conf_party_gone("Disconnected"));
+    g_assert(mtk_util_conf_party_gone("connect-fail"));
+    g_assert(!mtk_util_conf_party_gone("connected"));
+    g_assert(!mtk_util_conf_party_gone("on-hold"));
+    g_assert(!mtk_util_conf_party_gone("disconnecting"));
+    g_assert(!mtk_util_conf_party_gone(""));
+    g_assert(!mtk_util_conf_party_gone(NULL));
+
+    g_assert(mtk_util_conf_party_is("+31644753302", "+31644753302"));
+    g_assert(mtk_util_conf_party_is("tel:+31644753302", "+31644753302"));
+    g_assert(mtk_util_conf_party_is("TEL:+31644753302", "+31644753302"));
+    g_assert(mtk_util_conf_party_is("sip:+31644753302@ims.example;user=phone",
+        "+31644753302"));
+    g_assert(mtk_util_conf_party_is("sips:+31644753302@x", "+31644753302"));
+    g_assert(mtk_util_conf_party_is("tel:+31644753302;phone-context=x",
+        "+31644753302"));
+    g_assert(mtk_util_conf_party_is("+31 6-44.75(33)02", "+31644753302"));
+    /* National and international */
+    g_assert(mtk_util_conf_party_is("+31644753302", "0644753302"));
+    g_assert(mtk_util_conf_party_is("0031644753302", "+31644753302"));
+    g_assert(mtk_util_conf_party_is("644753302", "+31644753302"));
+
+    g_assert(!mtk_util_conf_party_is("+31644753303", "+31644753302"));
+    g_assert(!mtk_util_conf_party_is("44753302", "+31644753302"));
+    g_assert(!mtk_util_conf_party_is("112", "1112"));
+    g_assert(!mtk_util_conf_party_is("sip:alice@ims.example", "+31644753302"));
+    g_assert(!mtk_util_conf_party_is("sip:bob644753302@x", "+31644753302"));
+    g_assert(!mtk_util_conf_party_is("", "+31644753302"));
+    g_assert(!mtk_util_conf_party_is("+31644753302", ""));
+    g_assert(!mtk_util_conf_party_is("sip:@x", ""));
+    g_assert(!mtk_util_conf_party_is(NULL, "+31644753302"));
+    g_assert(!mtk_util_conf_party_is("+31644753302", NULL));
+    g_assert(mtk_util_conf_number_known("+31644753302"));
+    g_assert(!mtk_util_conf_number_known(""));
+    g_assert(!mtk_util_conf_number_known("anonymous"));
+    g_assert(!mtk_util_conf_number_known(NULL));
+    /* Longer than any number: not one */
+    g_assert(!mtk_util_conf_party_is("123456789012345678901234567890123",
+        "123456789012345678901234567890123"));
+    g_assert(mtk_util_conf_party_is("12345678901234567890123456789012",
+        "12345678901234567890123456789012"));
+}
+
 int
 main(
     int argc,
@@ -464,5 +512,6 @@ main(
     g_test_add_func("/util/wfc_preference", test_wfc_preference);
     g_test_add_func("/util/ims_bearer", test_ims_bearer);
     g_test_add_func("/util/econf", test_econf);
+    g_test_add_func("/util/conf_party", test_conf_party);
     return g_test_run();
 }

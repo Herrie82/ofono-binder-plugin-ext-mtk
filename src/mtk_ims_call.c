@@ -48,6 +48,7 @@ typedef struct mtk_ims_call {
     GHashTable* requests; /* id => MtkImsCallResultRequest */
     gulong call_info_id;
     gulong econf_id;
+    gulong conf_info_id;
     guint last_id;
     guint conf_id; /* the conference host, hidden as MPTY */
     guint32 joining; /* ids +ECONF added, the RIL drops them next */
@@ -322,6 +323,62 @@ mtk_ims_call_handle_econf(
                     mtk_ims_call_signals[SIGNAL_CALL_STATE_CHANGED], 0);
             }
         }
+    }
+}
+
+/*
+ * A party that hangs up gets no +ECONF, the conference server only says
+ * who is still in it. Drop the parties that aren't, but only when every
+ * party listed is one of ours: a list we can't place says nothing.
+ */
+static
+void
+mtk_ims_call_handle_conf_info(
+    MtkRadioExt* radio,
+    const char* const* parties,
+    void* user_data)
+{
+    MtkImsCall* self = THIS(user_data);
+    guint32 present = 0;
+    gboolean dropped = FALSE;
+
+    if (!self->joined || !parties || !parties[0]) {
+        /* Nobody listed: the host's own end clears the parties */
+        return;
+    }
+    for (const char* const* p = parties; *p; p++) {
+        guint32 found = 0;
+
+        for (guint i = 0; i < self->calls->len && !found; i++) {
+            const BinderExtCallInfo* call = g_ptr_array_index(self->calls, i);
+            const guint32 bit = CALL_BIT(call->call_id);
+
+            if ((self->joined & bit) &&
+                mtk_util_conf_party_is(*p, call->number)) {
+                found = bit;
+            }
+        }
+        if (!found) {
+            DBG("conference party %s isn't one of ours", *p);
+            return;
+        }
+        present |= found;
+    }
+    for (guint i = self->calls->len; i > 0; i--) {
+        BinderExtCallInfo* call = g_ptr_array_index(self->calls, i - 1);
+        const guint32 bit = CALL_BIT(call->call_id);
+
+        if ((self->joined & bit) && !(present & bit) &&
+            mtk_util_conf_number_known(call->number)) {
+            DBG("conference party %u left", call->call_id);
+            self->joined &= ~bit;
+            mtk_ims_call_drop(self, call);
+            dropped = TRUE;
+        }
+    }
+    if (dropped) {
+        g_signal_emit(self, mtk_ims_call_signals[SIGNAL_CALL_STATE_CHANGED],
+            0);
     }
 }
 
@@ -787,6 +844,8 @@ mtk_ims_call_new(
                 mtk_ims_call_handle_call_info, self);
         self->econf_id = mtk_radio_ext_add_econf_handler(radio_ext,
                 mtk_ims_call_handle_econf, self);
+        self->conf_info_id = mtk_radio_ext_add_conf_info_handler(radio_ext,
+                mtk_ims_call_handle_conf_info, self);
 
         return BINDER_EXT_CALL(self);
     }
@@ -806,6 +865,7 @@ mtk_ims_call_finalize(
 
     mtk_radio_ext_remove_handler(self->radio_ext, self->call_info_id);
     mtk_radio_ext_remove_handler(self->radio_ext, self->econf_id);
+    mtk_radio_ext_remove_handler(self->radio_ext, self->conf_info_id);
     mtk_radio_ext_unref(self->radio_ext);
     radio_client_unref(self->ims_aosp_client);
     gutil_idle_pool_destroy(self->pool);

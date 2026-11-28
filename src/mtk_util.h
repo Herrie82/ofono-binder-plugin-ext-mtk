@@ -158,6 +158,34 @@ mtk_util_parse_econf(
     gboolean* added)
     G_GNUC_INTERNAL;
 
+/*
+ * Whether a party with this imsConferenceInfoIndication status has left
+ * the conference ("disconnected", or "connect-fail" for one that never
+ * got in). MediaTek's ImsService counts the others as still in it.
+ */
+gboolean
+mtk_util_conf_party_gone(
+    const char* status)
+    G_GNUC_INTERNAL;
+
+/*
+ * Whether a conference party's user_addr ("+31612345678", or a sip: or
+ * tel: URI) is the call with this number. Only the digits count, and a
+ * national number matches its international form by the last 9 digits.
+ * A SIP user name that isn't a number matches nothing.
+ */
+gboolean
+mtk_util_conf_party_is(
+    const char* user_addr,
+    const char* number)
+    G_GNUC_INTERNAL;
+
+/* Whether a call's number has digits a conference list could name */
+gboolean
+mtk_util_conf_number_known(
+    const char* number)
+    G_GNUC_INTERNAL;
+
 #endif /* MTK_UTIL_H */
 
 /*
