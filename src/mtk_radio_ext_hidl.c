@@ -86,6 +86,8 @@ mtk_radio_ext_hidl_2_0_req_name(
         return "setWifiSignalLevel";
     case MTK_RADIO_REQ_2_0_SET_LOCATION_INFO:
         return "setLocationInfo";
+    case MTK_RADIO_REQ_2_0_ACKNOWLEDGE_LAST_INCOMING_GSM_SMS_EX:
+        return "acknowledgeLastIncomingGsmSmsEx";
     default:
         return NULL;
     }
@@ -1405,6 +1407,7 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_2_0 = {
         MAP_REQ_SYNC(2_0, SET_WIFI_ASSOCIATED)
         MAP_REQ_SYNC(2_0, SET_WIFI_SIGNAL_LEVEL)
         MAP_REQ_SYNC(2_0, SET_LOCATION_INFO)
+        MAP_REQ_SYNC(2_0, ACKNOWLEDGE_LAST_INCOMING_GSM_SMS_EX)
         MTK_RADIO_EXT_IMS_CALL_2_0(MAP_REQ)
         MTK_RADIO_EXT_MTK_CALL_2_0(MAP_REQ)
     },

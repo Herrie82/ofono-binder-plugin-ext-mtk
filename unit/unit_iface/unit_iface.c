@@ -251,6 +251,8 @@ static const TestCode test_codes_2_0[] = {
     { MTK_RADIO_REQ_SET_WFC_PROFILE, 20, "setWfcProfile" },
     { MTK_RADIO_REQ_SET_IMS_REGISTRATION_REPORT, 30,
         "setImsRegistrationReport" },
+    { MTK_RADIO_REQ_ACKNOWLEDGE_LAST_INCOMING_GSM_SMS_EX, 101,
+        "acknowledgeLastIncomingGsmSmsEx" },
     { MTK_RADIO_REQ_SET_RESPONSE_FUNCTIONS_FOR_ATCI, 134,
         "setResponseFunctionsForAtci" },
     { MTK_RADIO_REQ_SEND_ATCI_REQUEST, 135, "sendAtciRequest" },
