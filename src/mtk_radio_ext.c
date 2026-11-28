@@ -660,6 +660,11 @@ mtk_radio_ext_mwi_ints(
         buf->str);
     g_string_free(buf, TRUE);
 
+    if (id == MTK_RADIO_MWI_IND_ON_WFC_PDN_STATE_CHANGED) {
+        dbus_ext_handle_wfc_pdn_state(self->dbus, values, count,
+            mtk_util_slot_index(self->slot));
+    }
+
     /* Report flag, level count, then the levels. Extra values are ignored. */
     if (id == MTK_RADIO_MWI_IND_ON_WIFI_MONITORING_THRESHOULD_CHANGED) {
         if (count >= 2 && values[1] >= 0 && (guint)values[1] <= count - 2) {

@@ -70,6 +70,14 @@ dbus_ext_handle_call_rat(
     int domain,
     int rat);
 
+/* MWI onWfcPdnStateChanged, for the slot with this 0-based index */
+void
+dbus_ext_handle_wfc_pdn_state(
+    DBusExt* self,
+    const gint32* values,
+    gsize count,
+    int slot_index);
+
 #endif /* DBUS_EXT_H */
 
 /*

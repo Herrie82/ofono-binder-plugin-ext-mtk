@@ -44,7 +44,8 @@ struct dbus_ext {
     const char* bearer; /* "wifi", "cellular" or "" */
     int reg_state; /* the last imsRegistrationInfo */
     int capability;
-    int eireg_wifi; /* the last +EIREG: 1, 0, or -1 before the first */
+    int eireg_wifi; /* the last +EIREG, call RAT or Wi-Fi PDN report:
+                     * 1, 0, or -1 before the first */
     const char* wfc_preference; /* as sent to the modem, "" before that */
     GHashTable* requests; /* serial => DBusExtRequest */
     guint32 last_serial;
@@ -290,20 +291,43 @@ dbus_ext_handle_eireg(
  * +EIREG only on its next change, and Bearer stayed "" while calls went
  * over Wi-Fi (brax3, 28 Nov 2026).
  */
+static
 void
-dbus_ext_handle_call_rat(
+dbus_ext_set_ims_wifi(
     DBusExt* self,
-    int domain,
-    int rat)
+    int wifi)
 {
-    const int wifi = mtk_util_call_rat_wifi(domain, rat);
-
     if (self && wifi >= 0) {
         self->eireg_wifi = wifi;
         self->capability = mtk_util_ims_capability_wifi(self->capability,
             wifi);
         dbus_ext_update_bearer(self);
     }
+}
+
+void
+dbus_ext_handle_call_rat(
+    DBusExt* self,
+    int domain,
+    int rat)
+{
+    dbus_ext_set_ims_wifi(self, mtk_util_call_rat_wifi(domain, rat));
+}
+
+/*
+ * The Wi-Fi calling PDN coming up or going down says the same, and is
+ * the only report of it where the modem never sends +EIREG: Bearer
+ * stayed "" through a call over Wi-Fi (Titan Pocket, 28 Nov 2026).
+ */
+void
+dbus_ext_handle_wfc_pdn_state(
+    DBusExt* self,
+    const gint32* values,
+    gsize count,
+    int slot_index)
+{
+    dbus_ext_set_ims_wifi(self, mtk_util_wfc_pdn_wifi(values, count,
+        slot_index));
 }
 
 static

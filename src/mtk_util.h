@@ -37,6 +37,15 @@ mtk_util_parse_call_info(
     G_GNUC_INTERNAL;
 
 /*
+ * The 0-based index of "imsSlotN" (HIDL) or "slotN" (AIDL), -1 if slot
+ * isn't one of them.
+ */
+int
+mtk_util_slot_index(
+    const char* slot)
+    G_GNUC_INTERNAL;
+
+/*
  * Modem path for "imsSlotN" (HIDL) or "slotN" (AIDL), NULL if slot isn't
  * one of them. Free with g_free.
  */
@@ -138,8 +147,9 @@ mtk_util_ipv4_prefix_len(
 /*
  * The IMS bearer: "wifi", "cellular", or "" when not registered. Wi-Fi
  * needs both the RIL's bit 0x10 in the imsRegistrationInfo capability
- * and the modem's +EIREG saying Wi-Fi. +EIREG comes on change only, so
- * with 0x10 and none heard yet (eireg_wifi -1) it is "" too.
+ * and the modem's +EIREG saying Wi-Fi, or a call RAT or Wi-Fi PDN report
+ * standing in for it. +EIREG comes on change only, so with 0x10 and none
+ * of them heard yet (eireg_wifi -1) it is "" too.
  */
 const char*
 mtk_util_ims_bearer(
@@ -173,6 +183,23 @@ int
 mtk_util_call_rat_wifi(
     int domain,
     int rat)
+    G_GNUC_INTERNAL;
+
+/*
+ * What an MWI onWfcPdnStateChanged says about the IMS bearer of the slot
+ * with this 0-based index: 1 when its Wi-Fi calling PDN is up, 0 when it
+ * is down, -1 when it says nothing about it (another SIM, too short, or
+ * an unknown state). The ints are { state, simIdx }, as MediaTek's
+ * WfcHandler reads them, and IWlanNetworkService has state 1 for
+ * registered on IWLAN, 2 for searching and anything else for not
+ * registered. Some modems never send +EIREG, and this is all that tells
+ * Wi-Fi from LTE there (Titan Pocket, 28 Nov 2026).
+ */
+int
+mtk_util_wfc_pdn_wifi(
+    const gint32* values,
+    gsize count,
+    int slot_index)
     G_GNUC_INTERNAL;
 
 /* The capability with bit 0x10 set (wifi) or cleared (not) */

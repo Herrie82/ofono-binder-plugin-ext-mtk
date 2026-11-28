@@ -99,6 +99,14 @@ test_modem_path(void)
     g_assert(!mtk_util_modem_path("slot"));
     g_assert(!mtk_util_modem_path("Slot1"));
     g_assert(!mtk_util_modem_path("slot1x"));
+
+    g_assert_cmpint(mtk_util_slot_index("imsSlot1"), == ,0);
+    g_assert_cmpint(mtk_util_slot_index("imsSlot12"), == ,11);
+    g_assert_cmpint(mtk_util_slot_index("slot2"), == ,1);
+    g_assert_cmpint(mtk_util_slot_index(NULL), == ,-1);
+    g_assert_cmpint(mtk_util_slot_index("imsSlot0"), == ,-1);
+    g_assert_cmpint(mtk_util_slot_index("slot"), == ,-1);
+    g_assert_cmpint(mtk_util_slot_index("imsAospSlot1"), == ,-1);
 }
 
 static
@@ -474,6 +482,50 @@ test_ims_bearer(void)
 
 static
 void
+test_wfc_pdn_wifi(void)
+{
+    /* { state, simIdx }, as the Titan Pocket sent them */
+    static const gint32 up0[] = { 1, 0 };
+    static const gint32 up1[] = { 1, 1 };
+    static const gint32 down0[] = { 0, 0 };
+    static const gint32 searching0[] = { 2, 0 };
+    static const gint32 unknown0[] = { 255, 0 };
+    static const gint32 neg0[] = { -1, 0 };
+    static const gint32 extra0[] = { 1, 0, 7 };
+    static const gint32 up_none[] = { 1, -1 };
+
+    g_assert_cmpint(mtk_util_wfc_pdn_wifi(up0, 2, 0), == ,1);
+    g_assert_cmpint(mtk_util_wfc_pdn_wifi(up1, 2, 1), == ,1);
+    g_assert_cmpint(mtk_util_wfc_pdn_wifi(down0, 2, 0), == ,0);
+    g_assert_cmpint(mtk_util_wfc_pdn_wifi(searching0, 2, 0), == ,0);
+    g_assert_cmpint(mtk_util_wfc_pdn_wifi(extra0, 3, 0), == ,1);
+    /* Another SIM's PDN says nothing about this one */
+    g_assert_cmpint(mtk_util_wfc_pdn_wifi(up1, 2, 0), == ,-1);
+    g_assert_cmpint(mtk_util_wfc_pdn_wifi(up0, 2, 1), == ,-1);
+    g_assert_cmpint(mtk_util_wfc_pdn_wifi(down0, 2, 1), == ,-1);
+    g_assert_cmpint(mtk_util_wfc_pdn_wifi(up0, 2, -1), == ,-1);
+    /* A slot name with no index matches no SIM, not even "-1" */
+    g_assert_cmpint(mtk_util_wfc_pdn_wifi(up_none, 2, -1), == ,-1);
+    /* Unknown states, too short, nothing */
+    g_assert_cmpint(mtk_util_wfc_pdn_wifi(unknown0, 2, 0), == ,-1);
+    g_assert_cmpint(mtk_util_wfc_pdn_wifi(neg0, 2, 0), == ,-1);
+    g_assert_cmpint(mtk_util_wfc_pdn_wifi(up0, 1, 0), == ,-1);
+    g_assert_cmpint(mtk_util_wfc_pdn_wifi(up0, 0, 0), == ,-1);
+    g_assert_cmpint(mtk_util_wfc_pdn_wifi(NULL, 2, 0), == ,-1);
+
+    /* Titan Pocket: registered (21), no +EIREG ever, then the Wi-Fi PDN
+     * up and down */
+    g_assert_cmpstr(mtk_util_ims_bearer(1, 21, -1), == ,"");
+    g_assert_cmpstr(mtk_util_ims_bearer(1, mtk_util_ims_capability_wifi(21,
+        TRUE), mtk_util_wfc_pdn_wifi(up0, 2, mtk_util_slot_index(
+        "imsSlot1"))), == ,"wifi");
+    g_assert_cmpstr(mtk_util_ims_bearer(1, mtk_util_ims_capability_wifi(21,
+        FALSE), mtk_util_wfc_pdn_wifi(down0, 2, mtk_util_slot_index(
+        "imsSlot1"))), == ,"cellular");
+}
+
+static
+void
 test_econf(void)
 {
     guint conf = 0, call = 0;
@@ -564,6 +616,7 @@ main(
     g_test_add_func("/util/country", test_country);
     g_test_add_func("/util/wfc_preference", test_wfc_preference);
     g_test_add_func("/util/ims_bearer", test_ims_bearer);
+    g_test_add_func("/util/wfc_pdn_wifi", test_wfc_pdn_wifi);
     g_test_add_func("/util/econf", test_econf);
     g_test_add_func("/util/conf_party", test_conf_party);
     return g_test_run();

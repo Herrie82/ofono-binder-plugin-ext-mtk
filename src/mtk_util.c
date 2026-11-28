@@ -64,8 +64,8 @@ mtk_util_parse_call_info(
     return FALSE;
 }
 
-char*
-mtk_util_modem_path(
+int
+mtk_util_slot_index(
     const char* slot)
 {
     /* imsSlotN over HIDL, slotN over AIDL */
@@ -76,10 +76,19 @@ mtk_util_modem_path(
         if (g_str_has_prefix(slot, prefixes[i]) &&
             mtk_util_parse_uint(slot + strlen(prefixes[i]), G_MAXINT,
                 &index) && index) {
-            return g_strdup_printf("/ril_%u", index - 1);
+            return (int)(index - 1);
         }
     }
-    return NULL;
+    return -1;
+}
+
+char*
+mtk_util_modem_path(
+    const char* slot)
+{
+    const int index = mtk_util_slot_index(slot);
+
+    return (index >= 0) ? g_strdup_printf("/ril_%d", index) : NULL;
 }
 
 char*
@@ -519,6 +528,19 @@ mtk_util_call_rat_wifi(
         return -1;
     }
     return (rat == 2) ? 1 : (rat == 1) ? 0 : -1;
+}
+
+int
+mtk_util_wfc_pdn_wifi(
+    const gint32* values,
+    gsize count,
+    int slot_index)
+{
+    /* state, simIdx: see mtk_util.h */
+    if (!values || count < 2 || slot_index < 0 || values[1] != slot_index) {
+        return -1;
+    }
+    return (values[0] == 1) ? 1 : (values[0] == 0 || values[0] == 2) ? 0 : -1;
 }
 
 gboolean
