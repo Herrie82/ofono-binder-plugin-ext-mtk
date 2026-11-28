@@ -72,6 +72,20 @@ mtk_radio_ext_hidl_2_0_req_name(
         return "setResponseFunctionsMtk";
     case MTK_RADIO_REQ_2_0_SET_RESPONSE_FUNCTIONS_IMS:
         return "setResponseFunctionsIms";
+    case MTK_RADIO_REQ_2_0_SET_RESPONSE_FUNCTIONS_FOR_ATCI:
+        return "setResponseFunctionsForAtci";
+    case MTK_RADIO_REQ_2_0_SEND_ATCI_REQUEST:
+        return "sendAtciRequest";
+    case MTK_RADIO_REQ_2_0_SET_RESPONSE_FUNCTIONS_MWI:
+        return "setResponseFunctionsMwi";
+    case MTK_RADIO_REQ_2_0_SET_WFC_PROFILE:
+        return "setWfcProfile";
+    case MTK_RADIO_REQ_2_0_SET_WIFI_ASSOCIATED:
+        return "setWifiAssociated";
+    case MTK_RADIO_REQ_2_0_SET_WIFI_SIGNAL_LEVEL:
+        return "setWifiSignalLevel";
+    case MTK_RADIO_REQ_2_0_SET_LOCATION_INFO:
+        return "setLocationInfo";
     default:
         return NULL;
     }
@@ -353,6 +367,67 @@ mtk_radio_ext_hidl_strings_args(
         copy[i] = gbinder_writer_strdup(args, data[i] ? data[i] : "");
     }
     gbinder_writer_append_hidl_string_vec(args, copy, count);
+}
+
+/* The count-th of the strings, or "" past the end */
+static const char*
+mtk_radio_ext_hidl_nth_string(
+    const char* const* data,
+    guint count,
+    guint i)
+{
+    return (i < count && data[i]) ? data[i] : "";
+}
+
+/*
+ * 2.0 setWifiAssociated(serial, string ifName, int32 associated,
+ * string ssid, string apMac, int32 mtuSize, string ueMac), from the
+ * strings 3.0 takes as a vec<string>: ifName, associated, ssid, apMac,
+ * mtuSize, ueMac and the connection state, which 2.0 hasn't got.
+ */
+static void
+mtk_radio_ext_hidl_2_0_wifi_associated_args(
+    GBinderWriter* args,
+    va_list va)
+{
+    const char* const* data = va_arg(va, const char* const*);
+    const guint count = va_arg(va, guint);
+
+    gbinder_writer_append_hidl_string_copy(args,
+        mtk_radio_ext_hidl_nth_string(data, count, 0));
+    gbinder_writer_append_int32(args,
+        atoi(mtk_radio_ext_hidl_nth_string(data, count, 1)));
+    gbinder_writer_append_hidl_string_copy(args,
+        mtk_radio_ext_hidl_nth_string(data, count, 2));
+    gbinder_writer_append_hidl_string_copy(args,
+        mtk_radio_ext_hidl_nth_string(data, count, 3));
+    gbinder_writer_append_int32(args,
+        atoi(mtk_radio_ext_hidl_nth_string(data, count, 4)));
+    gbinder_writer_append_hidl_string_copy(args,
+        mtk_radio_ext_hidl_nth_string(data, count, 5));
+}
+
+/*
+ * 2.0 setLocationInfo(serial, accountId, broadcastFlag, latitude,
+ * longitude, accuracy, method, city, state, zip, countryCode, ueWlanMac),
+ * eleven strings: the first eleven of the sixteen 3.0 takes as a
+ * vec<string>, which go on with the confidence and altitudes.
+ */
+#define MTK_RADIO_EXT_HIDL_2_0_LOCATION_INFO_COUNT (11)
+
+static void
+mtk_radio_ext_hidl_2_0_location_info_args(
+    GBinderWriter* args,
+    va_list va)
+{
+    const char* const* data = va_arg(va, const char* const*);
+    const guint count = va_arg(va, guint);
+    guint i;
+
+    for (i = 0; i < MTK_RADIO_EXT_HIDL_2_0_LOCATION_INFO_COUNT; i++) {
+        gbinder_writer_append_hidl_string_copy(args,
+            mtk_radio_ext_hidl_nth_string(data, count, i));
+    }
 }
 
 static char**
@@ -1311,6 +1386,10 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_2_0 = {
     .ims_indication_iface = MTK_RADIO_IMS_INDICATION_2_0,
     .mtk_response_iface = MTK_RADIO_MTK_RESPONSE_2_0,
     .mtk_indication_iface = MTK_RADIO_MTK_INDICATION_2_0,
+    .atci_response_iface = MTK_RADIO_ATCI_RESPONSE_2_0,
+    .atci_indication_iface = MTK_RADIO_ATCI_INDICATION_2_0,
+    .mwi_response_iface = MTK_RADIO_MWI_RESPONSE_2_0,
+    .mwi_indication_iface = MTK_RADIO_MWI_INDICATION_2_0,
     .voice_iface = NULL,
     .voice_response_iface = NULL,
     .voice_indication_iface = NULL,
@@ -1319,6 +1398,13 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_2_0 = {
         MAP_REQ_SYNC(2_0, SET_RESPONSE_FUNCTIONS_MTK)
         MAP_REQ_SYNC(2_0, SET_RESPONSE_FUNCTIONS_IMS)
         MAP_REQ_SYNC(2_0, RESPONSE_ACKNOWLEDGEMENT_MTK)
+        MAP_REQ_SYNC(2_0, SET_RESPONSE_FUNCTIONS_FOR_ATCI)
+        MAP_REQ_SYNC(2_0, SEND_ATCI_REQUEST)
+        MAP_REQ_SYNC(2_0, SET_RESPONSE_FUNCTIONS_MWI)
+        MAP_REQ_SYNC(2_0, SET_WFC_PROFILE)
+        MAP_REQ_SYNC(2_0, SET_WIFI_ASSOCIATED)
+        MAP_REQ_SYNC(2_0, SET_WIFI_SIGNAL_LEVEL)
+        MAP_REQ_SYNC(2_0, SET_LOCATION_INFO)
         MTK_RADIO_EXT_IMS_CALL_2_0(MAP_REQ)
         MTK_RADIO_EXT_MTK_CALL_2_0(MAP_REQ)
     },
@@ -1337,7 +1423,10 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_2_0 = {
         [0 ... MTK_RADIO_RESP_COUNT - 1] = -1,
         MTK_RADIO_EXT_MTK_CALL_2_0(MAP_MTK_RESP)
     },
-    .mwi_ind_codes = { [0 ... MTK_RADIO_MWI_IND_COUNT - 1] = -1 },
+    .mwi_ind_codes = {
+        [0 ... MTK_RADIO_MWI_IND_COUNT - 1] = -1,
+        MTK_RADIO_MWI_IND_CODES_2_0(MAP_MWI_IND)
+    },
     .voice_req_codes = { [0 ... MTK_RADIO_VOICE_REQ_COUNT - 1] = -1 },
     .voice_resp_codes = { [0 ... MTK_RADIO_VOICE_RESP_COUNT - 1] = -1 },
     .voice_ind_codes = { [0 ... MTK_RADIO_VOICE_IND_COUNT - 1] = -1 },
@@ -1354,6 +1443,8 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_2_0 = {
     .set_wifi_enabled_args = mtk_radio_ext_hidl_set_wifi_enabled_args,
     .set_wifi_ip_address_args = mtk_radio_ext_hidl_legacy_set_wifi_ip_address_args,
     .strings_args = mtk_radio_ext_hidl_strings_args,
+    .wifi_associated_args = mtk_radio_ext_hidl_2_0_wifi_associated_args,
+    .location_info_args = mtk_radio_ext_hidl_2_0_location_info_args,
     .conf_member_args = mtk_radio_ext_hidl_conf_member_args,
     .read_strings = mtk_radio_ext_hidl_read_strings,
     .read_ints = mtk_radio_ext_hidl_read_ints,
