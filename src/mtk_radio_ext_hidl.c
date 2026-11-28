@@ -1260,15 +1260,23 @@ mtk_radio_ext_hidl_init_atci(
 
     mtk_radio_ext_log_req(self, MTK_AIDL_NONE, code, 0);
     mtk_radio_ext_dump_request(req);
-    gbinder_remote_reply_unref(gbinder_client_transact_sync_reply(
-        self->client, code, req, &status));
+    /*
+     * The stub turns down a call whose oneway flag differs from the
+     * method's, with UNKNOWN_ERROR and before the RIL sees it.
+     */
+    if (self->iface->atci_setup_oneway) {
+        status = gbinder_client_transact_sync_oneway(self->client, code, req);
+    } else {
+        gbinder_remote_reply_unref(gbinder_client_transact_sync_reply(
+            self->client, code, req, &status));
+    }
     DBG("HIDL setResponseFunctionsForAtci status %d", status);
     gbinder_local_request_unref(req);
 
     /*
      * Initialize D-Bus extension. Without the ATCI response functions an
-     * AT command would never be answered (the Titan's 1.0 refuses them),
-     * so then there is no AT command interface.
+     * AT command would never be answered, so then there is no AT command
+     * interface.
      */
     self->dbus = dbus_ext_new(self, self->slot,
         (status == GBINDER_STATUS_OK) ?
@@ -1359,6 +1367,8 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_1_0 = {
     .mtk_indication_iface = MTK_RADIO_MTK_INDICATION_1_0,
     .atci_response_iface = MTK_RADIO_ATCI_RESPONSE_1_0,
     .atci_indication_iface = MTK_RADIO_ATCI_INDICATION_1_0,
+    /* oneway in 1.0, as sendAtciRequest is (the vendor proxy's flags) */
+    .atci_setup_oneway = TRUE,
     .mwi_response_iface = MTK_RADIO_MWI_RESPONSE_1_0,
     .mwi_indication_iface = MTK_RADIO_MWI_INDICATION_1_0,
     .voice_iface = NULL,

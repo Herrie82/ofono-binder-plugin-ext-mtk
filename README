@@ -48,7 +48,7 @@ with one method, SendCommand(string command) -> string response. It
 sends the command over the RIL's AT command channel (HIDL mtkradioex 1.x,
 2.0 and 3.0, or AIDL IMtkRadioExModem). Only root may call it. A modem
 that refuses the channel's setup gets no such interface, since nothing
-would ever answer it; the Unihertz Titan's 1.x does.
+would ever answer it.
 
 The same method is also there under org.ofono.FuriLabs.AT, the name it
 had in FuriLabs' tree, for the tools that still call that (ofono2mm,

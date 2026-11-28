@@ -417,6 +417,9 @@ test_hidl_1_0_codes(void)
         mtk_radio_ext_iface_hidl_2_0.wifi_associated_args);
     g_assert(iface->location_info_args ==
         mtk_radio_ext_iface_hidl_2_0.location_info_args);
+    /* oneway in 1.0 only; 2.0 answers it (Titan Pocket) */
+    g_assert(iface->atci_setup_oneway);
+    g_assert(!mtk_radio_ext_iface_hidl_2_0.atci_setup_oneway);
 }
 
 static
