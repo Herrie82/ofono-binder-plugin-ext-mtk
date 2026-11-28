@@ -77,13 +77,19 @@ test_radio_complete(
     int error,
     guint msg_ref)
 {
-    g_assert_cmpuint(pending.id, != ,0);
-    if (pending.complete) {
-        pending.complete(RADIO, error, pending.user_data);
-    } else if (pending.sms_complete) {
-        pending.sms_complete(RADIO, error, msg_ref, pending.user_data);
+    /* Taken off first: the answer may send the next request */
+    struct test_radio_pending p = pending;
+
+    g_assert_cmpuint(p.id, != ,0);
+    memset(&pending, 0, sizeof(pending));
+    if (p.complete) {
+        p.complete(RADIO, error, p.user_data);
+    } else if (p.sms_complete) {
+        p.sms_complete(RADIO, error, msg_ref, p.user_data);
     }
-    test_radio_release();
+    if (p.destroy) {
+        p.destroy(p.user_data);
+    }
 }
 
 void
@@ -579,6 +585,27 @@ mtk_radio_ext_hangup_all(
     void* user_data)
 {
     test_radio.hangup_all++;
+    return test_radio_submit(complete, NULL, destroy, user_data);
+}
+
+guint
+mtk_radio_ext_remove_conference_member(
+    MtkRadioExt* self,
+    guint conf_id,
+    const char* address,
+    guint call_id,
+    MtkRadioExtResultFunc complete,
+    GDestroyNotify destroy,
+    void* user_data)
+{
+    if (test_radio.no_conf_remove) {
+        return 0;
+    }
+    test_radio.conf_removes++;
+    test_radio.last_conf_id = conf_id;
+    test_radio.last_conf_call_id = call_id;
+    test_radio_copy(test_radio.last_conf_address,
+        sizeof(test_radio.last_conf_address), address);
     return test_radio_submit(complete, NULL, destroy, user_data);
 }
 

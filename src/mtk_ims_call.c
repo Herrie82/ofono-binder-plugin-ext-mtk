@@ -91,6 +91,7 @@ typedef struct mtk_ims_call_result_request {
     guint id;
     RadioRequest* req; /* not a reference, it owns this structure */
     guint radio_ext_id; /* or an MtkRadioExt request, which owns it */
+    guint party_id; /* the conference party a removal is for */
     BinderExtCall* ext;
     BinderExtCallResultFunc complete;
     GDestroyNotify destroy;
@@ -821,6 +822,125 @@ mtk_ims_call_swap(
     return 0;
 }
 
+/*
+ * Hangs call_id up with result_req, which gets a reference for it.
+ * FALSE if that can't be done here, and the caller hangs it up by id.
+ */
+static
+gboolean
+mtk_ims_call_hangup_submit(
+    MtkImsCall* self,
+    MtkImsCallResultRequest* result_req,
+    guint call_id)
+{
+    if (self->aidl) {
+        const guint32 code = RADIO_VOICE_REQ_HANGUP;
+        GBinderWriter writer;
+        RadioRequest* req;
+
+        /* void hangup(in int serial, in int gsmIndex); */
+        req = radio_request_new(self->ims_aosp_client, code, &writer,
+            mtk_ims_call_radio_request_complete,
+            mtk_ims_call_result_request_destroy, result_req);
+        gbinder_writer_append_int32(&writer, (gint32)call_id);
+        result_req->ref_count++;
+        result_req->req = req;
+        if (radio_request_submit(req)) {
+            /* The client holds the request until it has completed */
+            radio_request_unref(req);
+            return TRUE;
+        }
+        /* This drops the reference it had */
+        result_req->req = NULL;
+        radio_request_unref(req);
+        return FALSE;
+    }
+
+    /*
+     * No per-call IMS hangup, and hanging up all is only right for a
+     * single call or the conference. Zero makes the caller hang up this
+     * call by id; not after hanging up all, as that second hangup finds
+     * the call gone and fails the whole request.
+     */
+    if (self->calls->len == 1 || (self->conf_id && self->calls->len ==
+        1 + (guint)__builtin_popcount(self->joined))) {
+        result_req->ref_count++;
+        result_req->radio_ext_id = mtk_radio_ext_hangup_all(self->radio_ext,
+            mtk_ims_call_radio_ext_complete,
+            mtk_ims_call_result_request_destroy, result_req);
+        if (result_req->radio_ext_id) {
+            return TRUE;
+        }
+        /* Not sent, and nothing was destroyed */
+        result_req->ref_count--;
+    }
+    return FALSE;
+}
+
+/* A party the server kept still has to go: end the conference, as before */
+static
+void
+mtk_ims_call_remove_party_complete(
+    MtkRadioExt* radio,
+    int result,
+    void* user_data)
+{
+    MtkImsCallResultRequest* result_req = user_data;
+    MtkImsCall* self = THIS(result_req->ext);
+
+    result_req->radio_ext_id = 0;
+    if (result && self->conf_id &&
+        (self->joined & CALL_BIT(result_req->party_id))) {
+        DBG("conference %u kept party %u, ending it", self->conf_id,
+            result_req->party_id);
+        if (mtk_ims_call_hangup_submit(self, result_req, self->conf_id)) {
+            /* That hangup's answer is this request's */
+            return;
+        }
+    }
+    mtk_ims_call_radio_ext_complete(radio, result, user_data);
+}
+
+/*
+ * Takes one party out of a conference that keeps others, as ImsService
+ * does, by the number the party has. Zero if the request can't be sent.
+ */
+static
+guint
+mtk_ims_call_remove_party(
+    BinderExtCall* ext,
+    guint call_id,
+    BinderExtCallResultFunc complete,
+    GDestroyNotify destroy,
+    void* user_data)
+{
+    MtkImsCall* self = THIS(ext);
+    const BinderExtCallInfo* call = mtk_ims_call_find(self, call_id);
+    MtkImsCallResultRequest* result_req;
+
+    if (!call || !mtk_util_conf_number_known(call->number) ||
+        __builtin_popcount(self->joined) < 2) {
+        /* Nobody to name, or the last party: the conference ends */
+        return 0;
+    }
+    result_req = mtk_ims_call_result_request_new(ext, complete, destroy,
+        user_data);
+    result_req->party_id = call_id;
+    result_req->radio_ext_id =
+        mtk_radio_ext_remove_conference_member(self->radio_ext,
+            self->conf_id, call->number, call_id,
+            mtk_ims_call_remove_party_complete,
+            mtk_ims_call_result_request_destroy, result_req);
+    if (result_req->radio_ext_id) {
+        return result_req->id;
+    }
+    /* The caller cleans up after a failure, don't do it twice */
+    result_req->complete = NULL;
+    result_req->destroy = NULL;
+    mtk_ims_call_result_request_unref(result_req);
+    return 0;
+}
+
 static
 guint
 mtk_ims_call_hangup(
@@ -833,48 +953,30 @@ mtk_ims_call_hangup(
     void* user_data)
 {
     MtkImsCall* self = THIS(ext);
+    MtkImsCallResultRequest* result_req;
+    guint id;
 
     if (self->conf_id && (self->joined & CALL_BIT(call_id))) {
+        id = mtk_ims_call_remove_party(ext, call_id, complete, destroy,
+            user_data);
+        if (id) {
+            return id;
+        }
         /* A party has no call of its own, end the conference */
         call_id = self->conf_id;
     }
 
-    if (self->aidl) {
-        MtkImsCallResultRequest* result_req;
-        GBinderWriter writer;
-        RadioRequest* req;
-
-        /* void hangup(in int serial, in int gsmIndex); */
-        req = mtk_ims_call_request_new(ext, RADIO_VOICE_REQ_HANGUP, &writer,
-            &result_req, complete, destroy, user_data);
-        gbinder_writer_append_int32(&writer, (gint32)call_id);
-        return mtk_ims_call_submit(req, result_req);
-    }
-
-    /*
-     * No per-call IMS hangup, and hanging up all is only right for a
-     * single call or the conference. Zero makes the caller hang up this
-     * call by id; not after hanging up all, as that second hangup finds
-     * the call gone and fails the whole request.
-     */
-    if (self->calls->len == 1 || (self->conf_id && self->calls->len ==
-        1 + (guint)__builtin_popcount(self->joined))) {
-        MtkImsCallResultRequest* result_req =
-            mtk_ims_call_result_request_new(ext, complete, destroy,
-                user_data);
-
-        result_req->radio_ext_id = mtk_radio_ext_hangup_all(self->radio_ext,
-            mtk_ims_call_radio_ext_complete,
-            mtk_ims_call_result_request_destroy, result_req);
-        if (result_req->radio_ext_id) {
-            return result_req->id;
-        }
+    result_req = mtk_ims_call_result_request_new(ext, complete, destroy,
+        user_data);
+    id = result_req->id;
+    if (!mtk_ims_call_hangup_submit(self, result_req, call_id)) {
         /* The caller cleans up after a failure, don't do it twice */
         result_req->complete = NULL;
         result_req->destroy = NULL;
-        mtk_ims_call_result_request_unref(result_req);
+        id = 0;
     }
-    return 0;
+    mtk_ims_call_result_request_unref(result_req);
+    return id;
 }
 
 static

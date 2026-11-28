@@ -610,11 +610,13 @@ test_conference(void)
     g_assert_cmpint(find_call(ext, 2)->state, == ,
         BINDER_EXT_CALL_STATE_HOLDING);
 
-    /* Hanging up a party ends the conference */
+    /* Hanging up a party takes it out, the conference stays */
     g_assert(binder_ext_call_hangup(ext, 1, BINDER_EXT_CALL_HANGUP_TERMINATE,
         BINDER_EXT_CALL_HANGUP_NO_FLAGS, on_complete, on_destroy, NULL));
-    g_assert_cmpint(test_request.last_int, == ,3);
-    test_request_complete(RADIO_TX_STATUS_OK, RADIO_ERROR_NONE);
+    g_assert_cmpint(test_radio.conf_removes, == ,1);
+    g_assert(!test_request.submitted);
+    test_radio_complete(0, 0);
+    g_assert_cmpint(last_result, == ,BINDER_EXT_CALL_RESULT_OK);
 
     /* One leaves */
     test_radio_econf(3, 2, FALSE);
@@ -1048,6 +1050,138 @@ test_hidl_no_merge(void)
     teardown(ext);
 }
 
+/* Hanging up a party takes it out, as ImsService's removeParticipants */
+static
+void
+test_conference_remove_party(void)
+{
+    BinderExtCall* ext = setup_conference();
+    guint id;
+
+    id = hangup(ext, 2);
+    g_assert_cmpuint(id, != ,0);
+    g_assert_cmpint(test_radio.conf_removes, == ,1);
+    g_assert_cmpuint(test_radio.last_conf_id, == ,3);
+    g_assert_cmpuint(test_radio.last_conf_call_id, == ,2);
+    g_assert_cmpstr(test_radio.last_conf_address, == ,"0644753302");
+    g_assert(!test_request.submitted);
+
+    /* The answer says it's done, +ECONF takes the party away */
+    test_radio_complete(0, 0);
+    g_assert_cmpint(completed, == ,1);
+    g_assert_cmpint(last_result, == ,BINDER_EXT_CALL_RESULT_OK);
+    g_assert_cmpint(destroyed, == ,1);
+    g_assert(!test_request.submitted);
+    g_assert_cmpuint(count_calls(ext), == ,3);
+    test_radio_econf(3, 2, FALSE);
+    g_assert_cmpint(disconnects, == ,1);
+    g_assert(!find_call(ext, 2));
+
+    /* The last party ends the conference */
+    g_assert_cmpuint(hangup(ext, 1), != ,0);
+    g_assert_cmpint(test_radio.conf_removes, == ,1);
+    g_assert_cmpuint(test_request.code, == ,RADIO_VOICE_REQ_HANGUP);
+    g_assert_cmpint(test_request.last_int, == ,3);
+    test_request_complete(RADIO_TX_STATUS_OK, RADIO_ERROR_NONE);
+    g_assert_cmpint(completed, == ,2);
+    teardown(ext);
+}
+
+/* The server keeps the party: the conference ends, as it did before */
+static
+void
+test_conference_remove_party_fails(void)
+{
+    BinderExtCall* ext = setup_conference();
+    guint id;
+
+    id = hangup(ext, 1);
+    g_assert_cmpuint(id, != ,0);
+    test_radio_complete(2, 0);
+    g_assert_cmpint(completed, == ,0);
+    g_assert_cmpint(destroyed, == ,0);
+    g_assert(test_request.submitted);
+    g_assert_cmpuint(test_request.code, == ,RADIO_VOICE_REQ_HANGUP);
+    g_assert_cmpint(test_request.last_int, == ,3);
+    test_request_complete(RADIO_TX_STATUS_OK, RADIO_ERROR_NONE);
+    g_assert_cmpint(completed, == ,1);
+    g_assert_cmpint(last_result, == ,BINDER_EXT_CALL_RESULT_OK);
+    g_assert_cmpint(destroyed, == ,1);
+
+    /* Cancelled while the conference ends: no answer, just the destroy */
+    id = hangup(ext, 1);
+    test_radio_complete(MTK_RADIO_EXT_RESULT_NO_ANSWER, 0);
+    binder_ext_call_cancel(ext, id);
+    g_assert_cmpint(test_request.cancelled, == ,1);
+    g_assert_cmpint(completed, == ,1);
+    g_assert_cmpint(destroyed, == ,2);
+
+    /* Cancelled before the answer */
+    binder_ext_call_cancel(ext, hangup(ext, 1));
+    g_assert_cmpint(test_radio.cancelled, == ,1);
+    g_assert(!test_radio_pending());
+    g_assert_cmpint(destroyed, == ,3);
+
+    /* Nor can the conference be ended: the error is the answer */
+    g_assert_cmpuint(hangup(ext, 1), != ,0);
+    test_request.fail_submit = TRUE;
+    test_radio_complete(2, 0);
+    test_request.fail_submit = FALSE;
+    g_assert_cmpint(completed, == ,2);
+    g_assert_cmpint(last_result, == ,BINDER_EXT_CALL_RESULT_ERROR);
+    g_assert_cmpint(destroyed, == ,4);
+
+    /* The party left anyway: nothing to end, the error is the answer */
+    test_request.submitted = FALSE;
+    g_assert_cmpuint(hangup(ext, 1), != ,0);
+    test_radio_econf(3, 1, FALSE);
+    test_radio_complete(2, 0);
+    g_assert(!test_request.submitted);
+    g_assert_cmpint(completed, == ,3);
+    g_assert_cmpint(last_result, == ,BINDER_EXT_CALL_RESULT_ERROR);
+    g_assert_cmpint(destroyed, == ,5);
+
+    /* The last party ends the conference */
+    g_assert_cmpuint(hangup(ext, 2), != ,0);
+    g_assert_cmpint(test_radio.conf_removes, == ,5);
+    g_assert_cmpuint(test_request.code, == ,RADIO_VOICE_REQ_HANGUP);
+    g_assert_cmpint(test_request.last_int, == ,3);
+    test_request_complete(RADIO_TX_STATUS_OK, RADIO_ERROR_NONE);
+    g_assert_cmpint(completed, == ,4);
+    teardown(ext);
+}
+
+/* Without the request, or a number to name, the conference ends */
+static
+void
+test_conference_remove_party_unsent(void)
+{
+    BinderExtCall* ext = setup_conference();
+
+    test_radio.no_conf_remove = TRUE;
+    g_assert_cmpuint(hangup(ext, 1), != ,0);
+    g_assert_cmpuint(test_request.code, == ,RADIO_VOICE_REQ_HANGUP);
+    g_assert_cmpint(test_request.last_int, == ,3);
+    test_request_complete(RADIO_TX_STATUS_OK, RADIO_ERROR_NONE);
+    g_assert_cmpint(completed, == ,1);
+    g_assert_cmpint(destroyed, == ,1);
+    teardown(ext);
+
+    ext = setup_with(TRUE);
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_HELD, "");
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_ACTIVE, "0644753302");
+    test_radio_call_info_mode(3, CALL_INFO_MSG_TYPE_CONNECTED, 22, "");
+    test_radio_econf(3, 1, TRUE);
+    test_radio_econf(3, 2, TRUE);
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_DISCONNECTED, "");
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_DISCONNECTED, "0644753302");
+    g_assert_cmpuint(hangup(ext, 1), != ,0);
+    g_assert_cmpint(test_radio.conf_removes, == ,0);
+    g_assert_cmpint(test_request.last_int, == ,3);
+    test_request_complete(RADIO_TX_STATUS_OK, RADIO_ERROR_NONE);
+    teardown(ext);
+}
+
 /* No per-call hangup over HIDL, a party takes the whole conference down */
 static
 void
@@ -1066,10 +1200,43 @@ test_hidl_conference(void)
 
     test_radio_econf(3, 2, TRUE);
     test_radio_call_info(2, CALL_INFO_MSG_TYPE_DISCONNECTED, "222");
+
+    /* With two parties, one goes on its own */
     g_assert_cmpuint(hangup(ext, 1), != ,0);
-    g_assert_cmpint(test_radio.hangup_all, == ,1);
+    g_assert_cmpint(test_radio.conf_removes, == ,1);
+    g_assert_cmpstr(test_radio.last_conf_address, == ,"111");
+    g_assert_cmpint(test_radio.hangup_all, == ,0);
     test_radio_complete(0, 0);
     g_assert_cmpint(last_result, == ,BINDER_EXT_CALL_RESULT_OK);
+
+    /* Kept, the conference ends with hangupAll and its answer */
+    g_assert_cmpuint(hangup(ext, 1), != ,0);
+    test_radio_complete(2, 0);
+    g_assert_cmpint(test_radio.hangup_all, == ,1);
+    g_assert_cmpint(completed, == ,1);
+    test_radio_complete(0, 0);
+    g_assert_cmpint(completed, == ,2);
+    g_assert_cmpint(last_result, == ,BINDER_EXT_CALL_RESULT_OK);
+
+    /* Not with another call around, the error is the answer */
+    test_radio_call_info(4, CALL_INFO_MSG_TYPE_HELD, "444");
+    g_assert_cmpuint(hangup(ext, 1), != ,0);
+    test_radio_complete(2, 0);
+    g_assert_cmpint(test_radio.hangup_all, == ,1);
+    g_assert(!test_radio_pending());
+    g_assert_cmpint(completed, == ,3);
+    g_assert_cmpint(last_result, == ,BINDER_EXT_CALL_RESULT_ERROR);
+    g_assert_cmpint(destroyed, == ,3);
+
+    /* Nor if hangupAll can't be sent */
+    test_radio_call_info(4, CALL_INFO_MSG_TYPE_DISCONNECTED, "444");
+    g_assert_cmpuint(hangup(ext, 1), != ,0);
+    test_radio.fail_submit = TRUE;
+    test_radio_complete(2, 0);
+    test_radio.fail_submit = FALSE;
+    g_assert_cmpint(completed, == ,4);
+    g_assert_cmpint(last_result, == ,BINDER_EXT_CALL_RESULT_ERROR);
+    g_assert_cmpint(destroyed, == ,4);
     teardown(ext);
 }
 
@@ -1136,6 +1303,12 @@ main(
     g_test_add_func("/ims_call/hidl_fallbacks", test_hidl_fallbacks);
     g_test_add_func("/ims_call/conference", test_conference);
     g_test_add_func("/ims_call/hidl_conference", test_hidl_conference);
+    g_test_add_func("/ims_call/conference_remove_party",
+        test_conference_remove_party);
+    g_test_add_func("/ims_call/conference_remove_party_fails",
+        test_conference_remove_party_fails);
+    g_test_add_func("/ims_call/conference_remove_party_unsent",
+        test_conference_remove_party_unsent);
     g_test_add_func("/ims_call/conference_party_leaves",
         test_conference_party_leaves);
     g_test_add_func("/ims_call/conference_party_unknown",

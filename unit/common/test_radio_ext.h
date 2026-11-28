@@ -29,6 +29,11 @@ typedef struct test_radio_state {
     int reg_queries;
     int handlers_at_query; /* how many were there to hear the answer */
     int hangup_all;
+    int conf_removes;
+    gboolean no_conf_remove; /* the interface hasn't got it */
+    guint last_conf_id;
+    guint last_conf_call_id;
+    char last_conf_address[32];
     int wifi_enabled;
     gboolean last_wifi_on;
     gboolean last_wfc_in_apm;
