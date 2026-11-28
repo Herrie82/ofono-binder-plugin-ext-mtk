@@ -348,19 +348,23 @@ dbus_ext_modem_update(
 
         if (self->modem) {
             /* The old modem may be gone, don't touch it */
-            g_dbus_unregister_interface(conn, self->path,
-                AT_COMMAND_INTERFACE);
-            g_dbus_unregister_interface(conn, self->path,
-                AT_COMMAND_INTERFACE_COMPAT);
+            if (self->dispatch) {
+                g_dbus_unregister_interface(conn, self->path,
+                    AT_COMMAND_INTERFACE);
+                g_dbus_unregister_interface(conn, self->path,
+                    AT_COMMAND_INTERFACE_COMPAT);
+            }
             g_dbus_unregister_interface(conn, self->path, IMS_INTERFACE);
             self->modem = NULL;
         }
         if (modem) {
-            if (g_dbus_register_interface(conn, self->path,
+            /* AT commands only where the modem takes them */
+            if (!self->dispatch) {
+                DBG("%s: no AT commands", self->path);
+            } else if (g_dbus_register_interface(conn, self->path,
                 AT_COMMAND_INTERFACE, at_command_methods, at_command_signals,
                 NULL, self, NULL)) {
                 ofono_modem_add_interface(modem, AT_COMMAND_INTERFACE);
-                self->modem = modem;
                 if (g_dbus_register_interface(conn, self->path,
                     AT_COMMAND_INTERFACE_COMPAT, at_command_methods,
                     at_command_signals, NULL, self, NULL)) {
@@ -373,9 +377,12 @@ dbus_ext_modem_update(
             } else {
                 DBG("Failed to register AT command interface");
             }
-            if (self->modem && g_dbus_register_interface(conn, self->path,
+            if (g_dbus_register_interface(conn, self->path,
                 IMS_INTERFACE, ims_methods, ims_signals, NULL, self, NULL)) {
                 ofono_modem_add_interface(modem, IMS_INTERFACE);
+                self->modem = modem;
+            } else {
+                DBG("Failed to register %s", IMS_INTERFACE);
             }
         }
     }
@@ -398,7 +405,8 @@ dbus_ext_new(
 {
     char* path = mtk_util_modem_path(slot);
 
-    if (radio && dispatch && path) {
+    /* No dispatch: the IMS interface without the AT command one */
+    if (radio && path) {
         DBusExt* self = g_new0(DBusExt, 1);
 
         self->radio = radio;
@@ -443,17 +451,21 @@ dbus_ext_free(
         g_hash_table_destroy(self->requests);
 
         if (self->modem) {
-            g_dbus_unregister_interface(ofono_dbus_get_connection(),
-                self->path, AT_COMMAND_INTERFACE);
-            g_dbus_unregister_interface(ofono_dbus_get_connection(),
-                self->path, AT_COMMAND_INTERFACE_COMPAT);
+            if (self->dispatch) {
+                g_dbus_unregister_interface(ofono_dbus_get_connection(),
+                    self->path, AT_COMMAND_INTERFACE);
+                g_dbus_unregister_interface(ofono_dbus_get_connection(),
+                    self->path, AT_COMMAND_INTERFACE_COMPAT);
+            }
             g_dbus_unregister_interface(ofono_dbus_get_connection(),
                 self->path, IMS_INTERFACE);
             if (self->watch->modem == self->modem) {
-                ofono_modem_remove_interface(self->modem,
-                    AT_COMMAND_INTERFACE);
-                ofono_modem_remove_interface(self->modem,
-                    AT_COMMAND_INTERFACE_COMPAT);
+                if (self->dispatch) {
+                    ofono_modem_remove_interface(self->modem,
+                        AT_COMMAND_INTERFACE);
+                    ofono_modem_remove_interface(self->modem,
+                        AT_COMMAND_INTERFACE_COMPAT);
+                }
                 ofono_modem_remove_interface(self->modem, IMS_INTERFACE);
             }
         }

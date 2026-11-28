@@ -1240,6 +1240,8 @@ mtk_radio_ext_hidl_init_atci(
         !self->iface->atci_indication_iface ||
         mtk_radio_ext_req_code_for(self, MTK_RADIO_REQ_SEND_ATCI_REQUEST) < 0) {
         DBG("%s: no ATCI interface", self->slot);
+        /* The IMS interface all the same */
+        self->dbus = dbus_ext_new(self, self->slot, NULL);
         return;
     }
 
@@ -1263,9 +1265,14 @@ mtk_radio_ext_hidl_init_atci(
     DBG("HIDL setResponseFunctionsForAtci status %d", status);
     gbinder_local_request_unref(req);
 
-    /* Initialize D-Bus extension */
+    /*
+     * Initialize D-Bus extension. Without the ATCI response functions an
+     * AT command would never be answered (the Titan's 1.0 refuses them),
+     * so then there is no AT command interface.
+     */
     self->dbus = dbus_ext_new(self, self->slot,
-        mtk_radio_ext_hidl_dispatch_at_command);
+        (status == GBINDER_STATUS_OK) ?
+        mtk_radio_ext_hidl_dispatch_at_command : NULL);
     if (!self->dbus) {
         DBG("Failed to initialize D-Bus extension for slot %s", self->slot);
     }
