@@ -308,21 +308,74 @@ test_cancel(void)
 }
 
 static
+guint
+hangup(
+    BinderExtCall* ext,
+    guint id)
+{
+    return binder_ext_call_hangup(ext, id, BINDER_EXT_CALL_HANGUP_TERMINATE,
+        BINDER_EXT_CALL_HANGUP_NO_FLAGS, on_complete, on_destroy, NULL);
+}
+
+/*
+ * Over HIDL the only IMS hangup is hangupAll. Its answer is the hangup's,
+ * so the plugin doesn't hang the call up by id as well: that second
+ * hangup finds the call gone and failed the request on the Radon.
+ */
+static
 void
 test_hangup(void)
 {
     BinderExtCall* ext = setup();
 
     test_radio_call_info(1, CALL_INFO_MSG_TYPE_ACTIVE, "111");
-    binder_ext_call_hangup(ext, 1, BINDER_EXT_CALL_HANGUP_TERMINATE,
-        BINDER_EXT_CALL_HANGUP_NO_FLAGS, NULL, NULL, NULL);
+    g_assert_cmpuint(hangup(ext, 1), != ,0);
     g_assert_cmpint(test_radio.hangup_all, == ,1);
+    g_assert(test_radio_pending());
+    g_assert_cmpint(completed, == ,0);
+    test_radio_complete(0, 0);
+    g_assert_cmpint(completed, == ,1);
+    g_assert_cmpint(last_result, == ,BINDER_EXT_CALL_RESULT_OK);
+    g_assert_cmpint(destroyed, == ,1);
+
+    /* The modem says no, or never answers */
+    g_assert_cmpuint(hangup(ext, 1), != ,0);
+    test_radio_complete(2, 0);
+    g_assert_cmpint(completed, == ,2);
+    g_assert_cmpint(last_result, == ,BINDER_EXT_CALL_RESULT_ERROR);
+    g_assert_cmpuint(hangup(ext, 1), != ,0);
+    test_radio_complete(MTK_RADIO_EXT_RESULT_NO_ANSWER, 0);
+    g_assert_cmpint(completed, == ,3);
+    g_assert_cmpint(last_result, == ,BINDER_EXT_CALL_RESULT_ERROR);
+    g_assert_cmpint(destroyed, == ,3);
+
+    /* Nobody to tell */
+    g_assert_cmpuint(binder_ext_call_hangup(ext, 1,
+        BINDER_EXT_CALL_HANGUP_TERMINATE, BINDER_EXT_CALL_HANGUP_NO_FLAGS,
+        NULL, NULL, NULL), != ,0);
+    test_radio_complete(0, 0);
+    g_assert_cmpint(test_radio.hangup_all, == ,4);
+    g_assert_cmpint(completed, == ,3);
+
+    /* Cancelled: no answer, just the destroy */
+    binder_ext_call_cancel(ext, hangup(ext, 1));
+    g_assert_cmpint(test_radio.cancelled, == ,1);
+    g_assert(!test_radio_pending());
+    g_assert_cmpint(completed, == ,3);
+    g_assert_cmpint(destroyed, == ,4);
+
+    /* Not sent: the caller hangs up by id, and cleans up itself */
+    test_radio.fail_submit = TRUE;
+    g_assert_cmpuint(hangup(ext, 1), == ,0);
+    test_radio.fail_submit = FALSE;
+    g_assert_cmpint(test_radio.hangup_all, == ,6);
+    g_assert_cmpint(destroyed, == ,4);
 
     /* Must not take the other call down */
     test_radio_call_info(2, CALL_INFO_MSG_TYPE_HELD, "222");
-    binder_ext_call_hangup(ext, 1, BINDER_EXT_CALL_HANGUP_TERMINATE,
-        BINDER_EXT_CALL_HANGUP_NO_FLAGS, NULL, NULL, NULL);
-    g_assert_cmpint(test_radio.hangup_all, == ,1);
+    g_assert_cmpuint(hangup(ext, 1), == ,0);
+    g_assert_cmpint(test_radio.hangup_all, == ,6);
+    g_assert(!test_radio_pending());
     teardown(ext);
 }
 
@@ -955,9 +1008,10 @@ test_hidl_conference(void)
 
     test_radio_econf(3, 2, TRUE);
     test_radio_call_info(2, CALL_INFO_MSG_TYPE_DISCONNECTED, "222");
-    binder_ext_call_hangup(ext, 1, BINDER_EXT_CALL_HANGUP_TERMINATE,
-        BINDER_EXT_CALL_HANGUP_NO_FLAGS, NULL, NULL, NULL);
+    g_assert_cmpuint(hangup(ext, 1), != ,0);
     g_assert_cmpint(test_radio.hangup_all, == ,1);
+    test_radio_complete(0, 0);
+    g_assert_cmpint(last_result, == ,BINDER_EXT_CALL_RESULT_OK);
     teardown(ext);
 }
 

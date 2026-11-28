@@ -89,6 +89,7 @@ typedef struct mtk_ims_call_result_request {
     int ref_count;
     guint id;
     RadioRequest* req; /* not a reference, it owns this structure */
+    guint radio_ext_id; /* or an MtkRadioExt request, which owns it */
     BinderExtCall* ext;
     BinderExtCallResultFunc complete;
     GDestroyNotify destroy;
@@ -170,6 +171,23 @@ mtk_ims_call_result_request_destroy(
     gpointer req)
 {
     mtk_ims_call_result_request_unref(req);
+}
+
+static
+void
+mtk_ims_call_radio_ext_complete(
+    MtkRadioExt* radio,
+    int result,
+    void* user_data)
+{
+    MtkImsCallResultRequest* result_req = user_data;
+
+    if (result_req->complete) {
+        /* Unanswered (MTK_RADIO_EXT_RESULT_NO_ANSWER) is an error too */
+        result_req->complete(result_req->ext, result ?
+            BINDER_EXT_CALL_RESULT_ERROR : BINDER_EXT_CALL_RESULT_OK,
+            result_req->user_data);
+    }
 }
 
 static
@@ -812,11 +830,25 @@ mtk_ims_call_hangup(
     /*
      * No per-call IMS hangup, and hanging up all is only right for a
      * single call or the conference. Zero makes the caller hang up this
-     * call by id.
+     * call by id; not after hanging up all, as that second hangup finds
+     * the call gone and fails the whole request.
      */
     if (self->calls->len == 1 || (self->conf_id && self->calls->len ==
         1 + (guint)__builtin_popcount(self->joined))) {
-        mtk_radio_ext_hangup_all(self->radio_ext, NULL, NULL, NULL);
+        MtkImsCallResultRequest* result_req =
+            mtk_ims_call_result_request_new(ext, complete, destroy,
+                user_data);
+
+        result_req->radio_ext_id = mtk_radio_ext_hangup_all(self->radio_ext,
+            mtk_ims_call_radio_ext_complete,
+            mtk_ims_call_result_request_destroy, result_req);
+        if (result_req->radio_ext_id) {
+            return result_req->id;
+        }
+        /* The caller cleans up after a failure, don't do it twice */
+        result_req->complete = NULL;
+        result_req->destroy = NULL;
+        mtk_ims_call_result_request_unref(result_req);
     }
     return 0;
 }
@@ -876,7 +908,11 @@ mtk_ims_call_cancel(
     if (req) {
         /* This may free req */
         req->complete = NULL;
-        radio_request_cancel(req->req);
+        if (req->req) {
+            radio_request_cancel(req->req);
+        } else {
+            mtk_radio_ext_cancel(self->radio_ext, req->radio_ext_id);
+        }
     }
 }
 

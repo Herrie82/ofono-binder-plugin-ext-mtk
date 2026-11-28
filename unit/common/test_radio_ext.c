@@ -579,7 +579,7 @@ mtk_radio_ext_hangup_all(
     void* user_data)
 {
     test_radio.hangup_all++;
-    return 1;
+    return test_radio_submit(complete, NULL, destroy, user_data);
 }
 
 guint
