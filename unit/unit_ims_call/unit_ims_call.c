@@ -1269,6 +1269,190 @@ test_hidl_fallbacks(void)
 }
 
 
+/*
+ * The Radon doesn't hold the active call for a second dial: both end up
+ * active and the merge fails. Hold it first, dial once it's listed held.
+ */
+static
+void
+test_dial_holds_active(void)
+{
+    BinderExtCall* ext = setup();
+
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_ACTIVE, "111");
+    g_assert(dial(ext));
+    g_assert_cmpuint(test_request.code, == ,
+        RADIO_REQ_SWITCH_WAITING_OR_HOLDING_AND_ACTIVE);
+    g_assert_cmpint(test_request.ints, == ,0);
+
+    /* Answered, but not listed held yet: no dial */
+    test_request_complete(RADIO_TX_STATUS_OK, RADIO_ERROR_NONE);
+    g_assert_cmpint(test_request.live, == ,0);
+    g_assert_cmpint(completed, == ,0);
+    g_assert_cmpint(destroyed, == ,0);
+
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_HELD, "111");
+    g_assert_cmpuint(test_request.code, == ,RADIO_REQ_DIAL);
+    g_assert_cmpint(test_request.live, == ,1);
+    g_assert_cmpint(completed, == ,0);
+    test_request_complete(RADIO_TX_STATUS_OK, RADIO_ERROR_NONE);
+    g_assert_cmpint(completed, == ,1);
+    g_assert_cmpint(last_result, == ,BINDER_EXT_CALL_RESULT_OK);
+    g_assert_cmpint(destroyed, == ,1);
+
+    /* With a call ringing the switch would answer it: dial as is */
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_ACTIVE, "111");
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_SETUP, "222");
+    g_assert(dial(ext));
+    g_assert_cmpuint(test_request.code, == ,RADIO_REQ_DIAL);
+    test_request_complete(RADIO_TX_STATUS_OK, RADIO_ERROR_NONE);
+    g_assert_cmpint(destroyed, == ,2);
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_DISCONNECTED, "222");
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_HELD, "111");
+
+    /* Nothing active, nothing to hold */
+    memset(&test_request, 0, sizeof(test_request));
+    g_assert(dial(ext));
+    g_assert_cmpuint(test_request.code, == ,RADIO_REQ_DIAL);
+    test_request_complete(RADIO_TX_STATUS_OK, RADIO_ERROR_NONE);
+    g_assert_cmpint(destroyed, == ,3);
+    teardown(ext);
+}
+
+/* Listed held before the answer comes: the answer dials */
+static
+void
+test_dial_held_first(void)
+{
+    BinderExtCall* ext = setup_with(TRUE);
+
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_CONNECTED, "111");
+    g_assert(dial(ext));
+    g_assert_cmpuint(test_request.code, == ,
+        RADIO_VOICE_REQ_SWITCH_WAITING_OR_HOLDING_AND_ACTIVE);
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_HELD, "111");
+    g_assert_cmpuint(test_request.code, == ,
+        RADIO_VOICE_REQ_SWITCH_WAITING_OR_HOLDING_AND_ACTIVE);
+    test_request_complete(RADIO_TX_STATUS_OK, RADIO_ERROR_NONE);
+    g_assert_cmpuint(test_request.code, == ,RADIO_VOICE_REQ_DIAL);
+    g_assert_cmpstr(test_request.last_string, == ,"+31612");
+    g_assert_cmpint(test_request.live, == ,1);
+    test_request_complete(RADIO_TX_STATUS_OK, RADIO_ERROR_NONE);
+    g_assert_cmpint(completed, == ,1);
+    g_assert_cmpint(last_result, == ,BINDER_EXT_CALL_RESULT_OK);
+    g_assert_cmpint(destroyed, == ,1);
+    teardown(ext);
+}
+
+/* No hold, no dial: the failure is the dial's */
+static
+void
+test_dial_hold_fails(void)
+{
+    BinderExtCall* ext = setup();
+
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_ACTIVE, "111");
+    g_assert(dial(ext));
+    test_request_complete(RADIO_TX_STATUS_OK, RADIO_ERROR_GENERIC_FAILURE);
+    g_assert_cmpint(completed, == ,1);
+    g_assert_cmpint(last_result, == ,BINDER_EXT_CALL_RESULT_ERROR);
+    g_assert_cmpint(destroyed, == ,1);
+    g_assert_cmpint(test_request.live, == ,0);
+
+    /* A late +ECPI 131 dials nothing */
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_HELD, "111");
+    g_assert_cmpuint(test_request.code, == ,
+        RADIO_REQ_SWITCH_WAITING_OR_HOLDING_AND_ACTIVE);
+    g_assert_cmpint(test_request.live, == ,0);
+
+    /* Not sent: the caller cleans up */
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_ACTIVE, "111");
+    test_request.fail_submit = TRUE;
+    g_assert_cmpuint(dial(ext), == ,0);
+    g_assert_cmpint(destroyed, == ,1);
+    g_assert_cmpint(test_request.live, == ,0);
+
+    /* The dial can't be sent once held */
+    test_request.fail_submit = FALSE;
+    g_assert(dial(ext));
+    test_request_complete(RADIO_TX_STATUS_OK, RADIO_ERROR_NONE);
+    test_request.fail_submit = TRUE;
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_HELD, "111");
+    g_assert_cmpuint(test_request.code, == ,RADIO_REQ_DIAL);
+    g_assert_cmpint(completed, == ,2);
+    g_assert_cmpint(last_result, == ,BINDER_EXT_CALL_RESULT_ERROR);
+    g_assert_cmpint(destroyed, == ,2);
+    g_assert_cmpint(test_request.live, == ,0);
+    teardown(ext);
+}
+
+static
+void
+test_dial_hold_cancel(void)
+{
+    BinderExtCall* ext = setup();
+    guint id;
+
+    /* While the hold is sent */
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_ACTIVE, "111");
+    id = dial(ext);
+    binder_ext_call_cancel(ext, id);
+    g_assert_cmpint(test_request.cancelled, == ,1);
+    g_assert_cmpint(completed, == ,0);
+    g_assert_cmpint(destroyed, == ,1);
+    g_assert_cmpint(test_request.live, == ,0);
+
+    /* While it waits for the call to be listed held */
+    id = dial(ext);
+    test_request_complete(RADIO_TX_STATUS_OK, RADIO_ERROR_NONE);
+    binder_ext_call_cancel(ext, id);
+    g_assert_cmpint(completed, == ,0);
+    g_assert_cmpint(destroyed, == ,2);
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_HELD, "111");
+    g_assert_cmpuint(test_request.code, == ,
+        RADIO_REQ_SWITCH_WAITING_OR_HOLDING_AND_ACTIVE);
+    g_assert_cmpint(test_request.live, == ,0);
+
+    /* And once it dials */
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_ACTIVE, "111");
+    id = dial(ext);
+    test_request_complete(RADIO_TX_STATUS_OK, RADIO_ERROR_NONE);
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_HELD, "111");
+    g_assert_cmpuint(test_request.code, == ,RADIO_REQ_DIAL);
+    binder_ext_call_cancel(ext, id);
+    g_assert_cmpint(test_request.cancelled, == ,2);
+    g_assert_cmpint(completed, == ,0);
+    g_assert_cmpint(destroyed, == ,3);
+    g_assert_cmpint(test_request.live, == ,0);
+    teardown(ext);
+}
+
+/* A call that stays active fails the dial, rather than dialing beside it */
+static
+void
+test_dial_hold_timeout(void)
+{
+    BinderExtCall* ext = setup();
+    GMainLoop* loop = g_main_loop_new(NULL, FALSE);
+
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_ACTIVE, "111");
+    g_assert(dial(ext));
+    test_request_complete(RADIO_TX_STATUS_OK, RADIO_ERROR_NONE);
+    g_timeout_add(5500, on_wait_done, loop);
+    g_main_loop_run(loop);
+    g_main_loop_unref(loop);
+    g_assert_cmpint(completed, == ,1);
+    g_assert_cmpint(last_result, == ,BINDER_EXT_CALL_RESULT_ERROR);
+    g_assert_cmpint(destroyed, == ,1);
+    g_assert_cmpint(test_request.live, == ,0);
+
+    /* Too late */
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_HELD, "111");
+    g_assert_cmpuint(test_request.code, == ,
+        RADIO_REQ_SWITCH_WAITING_OR_HOLDING_AND_ACTIVE);
+    teardown(ext);
+}
+
 static
 void
 test_no_radio(void)
@@ -1301,6 +1485,11 @@ main(
     g_test_add_func("/ims_call/aidl_emergency", test_aidl_emergency);
     g_test_add_func("/ims_call/aidl_calls", test_aidl_calls);
     g_test_add_func("/ims_call/hidl_fallbacks", test_hidl_fallbacks);
+    g_test_add_func("/ims_call/dial_holds_active", test_dial_holds_active);
+    g_test_add_func("/ims_call/dial_held_first", test_dial_held_first);
+    g_test_add_func("/ims_call/dial_hold_fails", test_dial_hold_fails);
+    g_test_add_func("/ims_call/dial_hold_cancel", test_dial_hold_cancel);
+    g_test_add_func("/ims_call/dial_hold_timeout", test_dial_hold_timeout);
     g_test_add_func("/ims_call/conference", test_conference);
     g_test_add_func("/ims_call/hidl_conference", test_hidl_conference);
     g_test_add_func("/ims_call/conference_remove_party",
