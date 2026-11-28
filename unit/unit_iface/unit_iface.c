@@ -249,6 +249,8 @@ typedef struct test_code {
 static const TestCode test_codes_2_0[] = {
     { MTK_RADIO_REQ_SET_RESPONSE_FUNCTIONS_MWI, 4, "setResponseFunctionsMwi" },
     { MTK_RADIO_REQ_SET_WFC_PROFILE, 20, "setWfcProfile" },
+    { MTK_RADIO_REQ_SET_IMS_REGISTRATION_REPORT, 30,
+        "setImsRegistrationReport" },
     { MTK_RADIO_REQ_SET_RESPONSE_FUNCTIONS_FOR_ATCI, 134,
         "setResponseFunctionsForAtci" },
     { MTK_RADIO_REQ_SEND_ATCI_REQUEST, 135, "sendAtciRequest" },
@@ -324,6 +326,9 @@ test_hidl_2_0_codes(void)
     const MtkRadioExtIface* iface = &mtk_radio_ext_iface_hidl_2_0;
 
     test_check_codes(iface, test_codes_2_0, G_N_ELEMENTS(test_codes_2_0));
+    /* IImsRadioResponse@2.0 setImsRegistrationReportResponse */
+    g_assert_cmpint(iface->resp_codes[IMS_RADIO_RESP_SET_IMS_REGISTRATION_REPORT],
+        == ,29);
     test_check_mwi_ind_codes(iface);
     g_assert_cmpstr(iface->mwi_response_iface, == ,
         "vendor.mediatek.hardware.mtkradioex@2.0::IMwiRadioResponse");
@@ -342,6 +347,9 @@ test_hidl_3_0_codes(void)
     const MtkRadioExtIface* iface = &mtk_radio_ext_iface_hidl_3_0;
 
     test_check_codes(iface, test_codes_3_0, G_N_ELEMENTS(test_codes_3_0));
+    /* 3.0's setImsRegistrationReport is another number, not tried yet */
+    g_assert_cmpint(iface->req_codes[MTK_RADIO_REQ_SET_IMS_REGISTRATION_REPORT],
+        == ,-1);
     test_check_mwi_ind_codes(iface);
     /* 3.0 takes vec<string>s, as the generic code writes them */
     g_assert(!iface->wifi_associated_args);
