@@ -545,6 +545,92 @@ test_conference_party_leaves(void)
     teardown(ext);
 }
 
+/* The Radon's list names the host too and says who left */
+static
+void
+test_conference_party_hung_up(void)
+{
+    static const char* with_host[] = { "+31652044684", "+31621489831",
+        NULL };
+    static const char* left[] = { "sip:+31644753302@ims.example", NULL };
+    static const char* both[] = { "+31652044684", "+31621489831",
+        "+31644753302", NULL };
+    static const char* stranger[] = { "+31699999999", NULL };
+    static const char* none[] = { NULL };
+    BinderExtCall* ext = setup_conference();
+
+    /* Back in under a new endpoint: listed both ways, it stays */
+    test_radio_conf_info_gone(both, left);
+    g_assert_cmpint(disconnects, == ,0);
+
+    /* Someone else left, or nobody */
+    changes = 0;
+    test_radio_conf_info_gone(with_host, stranger);
+    test_radio_conf_info_gone(with_host, none);
+    test_radio_conf_info_gone(NULL, NULL);
+    g_assert_cmpint(disconnects, == ,0);
+    g_assert_cmpint(changes, == ,0);
+    g_assert_cmpuint(count_calls(ext), == ,3);
+
+    /* A call of its own with that number isn't a party */
+    test_radio_call_info(5, CALL_INFO_MSG_TYPE_HELD, "+31644753302");
+    changes = 0;
+
+    test_radio_conf_info_gone(with_host, left);
+    g_assert_cmpint(disconnects, == ,1);
+    g_assert_cmpint(changes, == ,1);
+    g_assert(!find_call(ext, 2));
+    g_assert(find_call(ext, 1));
+    g_assert(find_call(ext, 3));
+    g_assert(find_call(ext, 5));
+
+    /* Said again, nothing more goes */
+    test_radio_conf_info_gone(with_host, left);
+    g_assert_cmpint(disconnects, == ,1);
+
+    /* A new call on the id isn't a party, it doesn't follow the host */
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_SETUP, "+31600000002");
+    test_radio_call_info_mode(3, CALL_INFO_MSG_TYPE_HELD, 22, "");
+    g_assert_cmpint(find_call(ext, 1)->state, == ,
+        BINDER_EXT_CALL_STATE_HOLDING);
+    g_assert_cmpint(find_call(ext, 2)->state, == ,
+        BINDER_EXT_CALL_STATE_INCOMING);
+    teardown(ext);
+}
+
+/* No list given at all for those still in: a leaver still goes */
+static
+void
+test_conference_party_hung_up_alone(void)
+{
+    static const char* left[] = { "+31621489831", NULL };
+    BinderExtCall* ext = setup_conference();
+
+    test_radio_conf_info_gone(NULL, left);
+    g_assert_cmpint(disconnects, == ,1);
+    g_assert(!find_call(ext, 1));
+    g_assert(find_call(ext, 2));
+    teardown(ext);
+}
+
+/* All listed are ours and one left: one drop, one change */
+static
+void
+test_conference_party_hung_up_listed(void)
+{
+    static const char* still[] = { "+31621489831", NULL };
+    static const char* left[] = { "+31644753302", NULL };
+    BinderExtCall* ext = setup_conference();
+
+    changes = 0;
+    test_radio_conf_info_gone(still, left);
+    g_assert_cmpint(disconnects, == ,1);
+    g_assert_cmpint(changes, == ,1);
+    g_assert(!find_call(ext, 2));
+    g_assert(find_call(ext, 1));
+    teardown(ext);
+}
+
 /* Lists that say nothing about our parties leave them alone */
 static
 void
@@ -593,6 +679,15 @@ test_conference_party_hidden(void)
     test_radio_conf_info(one);
     g_assert_cmpint(disconnects, == ,0);
     g_assert(find_call(ext, 2));
+
+    /* Nor when the list says an empty address left */
+    {
+        static const char* empty[] = { "", NULL };
+
+        test_radio_conf_info_gone(one, empty);
+        g_assert_cmpint(disconnects, == ,0);
+        g_assert(find_call(ext, 2));
+    }
     teardown(ext);
 }
 
@@ -615,6 +710,191 @@ test_conference_party_joining(void)
     test_radio_conf_info(one);
     g_assert_cmpint(disconnects, == ,0);
     g_assert(find_call(ext, 2));
+
+    /* Said to have left while still joining, it isn't a party yet */
+    {
+        static const char* two[] = { "+31644753302", NULL };
+
+        test_radio_conf_info_gone(one, two);
+        g_assert_cmpint(disconnects, == ,0);
+        g_assert(find_call(ext, 2));
+    }
+    teardown(ext);
+}
+
+static
+gboolean
+on_wait_done(
+    gpointer loop)
+{
+    g_main_loop_quit(loop);
+    return G_SOURCE_REMOVE;
+}
+
+/* Runs the main loop for longer than a dropped call waits to join */
+static
+void
+wait_join(void)
+{
+    GMainLoop* loop = g_main_loop_new(NULL, FALSE);
+
+    g_timeout_add(1500, on_wait_done, loop);
+    g_main_loop_run(loop);
+    g_main_loop_unref(loop);
+}
+
+/* The Radon (HIDL): asked to merge, the RIL drops each call, then +ECONF */
+static
+BinderExtCall*
+setup_hidl_merge(void)
+{
+    BinderExtCall* ext = setup();
+
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_HELD, "+31621489831");
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_ACTIVE, "+31644753302");
+    /* HIDL leaves the request to the plugin */
+    g_assert_cmpuint(binder_ext_call_conference(ext,
+        BINDER_EXT_CALL_CONFERENCE_FLAGS_NONE, on_complete, on_destroy,
+        NULL), == ,0);
+    test_radio_call_info_mode(3, CALL_INFO_MSG_TYPE_CONNECTED, 22, "");
+    return ext;
+}
+
+static
+void
+test_hidl_merge_race(void)
+{
+    BinderExtCall* ext = setup_hidl_merge();
+    const BinderExtCallInfo* call;
+
+    changes = 0;
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_DISCONNECTED, "+31621489831");
+    g_assert_cmpint(disconnects, == ,0);
+    g_assert_cmpint(changes, == ,0);
+    g_assert_cmpuint(count_calls(ext), == ,3);
+    test_radio_econf(3, 1, TRUE);
+    g_assert_cmpint(changes, == ,1);
+    call = find_call(ext, 1);
+    g_assert(call);
+    g_assert_cmpint(call->state, == ,BINDER_EXT_CALL_STATE_ACTIVE);
+    g_assert_cmpstr(call->number, == ,"+31621489831");
+
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_DISCONNECTED, "+31644753302");
+    test_radio_econf(3, 2, TRUE);
+    wait_join();
+    g_assert_cmpint(disconnects, == ,0);
+    g_assert_cmpuint(count_calls(ext), == ,3);
+
+    /* They are parties now: they follow the host */
+    test_radio_call_info_mode(3, CALL_INFO_MSG_TYPE_HELD, 22, "");
+    g_assert_cmpint(find_call(ext, 2)->state, == ,
+        BINDER_EXT_CALL_STATE_HOLDING);
+
+    /* The server's list drops the one who hung up */
+    {
+        static const char* one[] = { "+31621489831", NULL };
+
+        test_radio_conf_info(one);
+        g_assert_cmpint(disconnects, == ,1);
+        g_assert(!find_call(ext, 2));
+    }
+    test_radio_call_info_mode(3, CALL_INFO_MSG_TYPE_DISCONNECTED, 22, "");
+    g_assert_cmpint(disconnects, == ,3);
+    g_assert_cmpuint(count_calls(ext), == ,0);
+    teardown(ext);
+}
+
+/* A call that ends mid-merge and never joins is reported, just later */
+static
+void
+test_hidl_merge_not_joined(void)
+{
+    BinderExtCall* ext = setup_hidl_merge();
+
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_DISCONNECTED, "+31621489831");
+    test_radio_econf(3, 1, TRUE);
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_DISCONNECTED, "+31644753302");
+    g_assert_cmpint(disconnects, == ,0);
+    changes = 0;
+    wait_join();
+    g_assert_cmpint(disconnects, == ,1);
+    g_assert_cmpint(changes, == ,1);
+    g_assert(!find_call(ext, 2));
+    g_assert(find_call(ext, 1));
+
+    /* A new call on that id joins the usual way, +ECONF first */
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_ACTIVE, "+31600000002");
+    changes = 0;
+    test_radio_econf(3, 2, TRUE);
+    g_assert_cmpint(changes, == ,0);
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_DISCONNECTED, "+31600000002");
+    g_assert_cmpint(disconnects, == ,1);
+    g_assert_cmpstr(find_call(ext, 2)->number, == ,"+31600000002");
+    teardown(ext);
+}
+
+/* The host ends while a dropped call waits: both go at once */
+static
+void
+test_hidl_merge_host_ends(void)
+{
+    BinderExtCall* ext = setup_hidl_merge();
+
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_DISCONNECTED, "+31621489831");
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_DISCONNECTED, "+31644753302");
+    g_assert_cmpint(disconnects, == ,0);
+    test_radio_call_info_mode(3, CALL_INFO_MSG_TYPE_DISCONNECTED, 22, "");
+    g_assert_cmpint(disconnects, == ,3);
+    g_assert_cmpuint(count_calls(ext), == ,0);
+    wait_join();
+    g_assert_cmpint(disconnects, == ,3);
+    teardown(ext);
+}
+
+/* The RIL reuses a held-back id for a call of its own */
+static
+void
+test_hidl_merge_id_reused(void)
+{
+    BinderExtCall* ext = setup_hidl_merge();
+
+    /* An id too big to track is reported at once */
+    test_radio_call_info(40, CALL_INFO_MSG_TYPE_ACTIVE, "+31600000040");
+    test_radio_call_info(40, CALL_INFO_MSG_TYPE_DISCONNECTED, "+31600000040");
+    g_assert_cmpint(disconnects, == ,1);
+    g_assert(!find_call(ext, 40));
+    disconnects = 0;
+
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_DISCONNECTED, "+31644753302");
+    test_radio_call_info(2, CALL_INFO_MSG_TYPE_SETUP, "+31600000002");
+    g_assert_cmpint(disconnects, == ,1);
+    g_assert_cmpstr(find_call(ext, 2)->number, == ,"+31600000002");
+    g_assert(find_call(ext, 2)->flags & BINDER_EXT_CALL_FLAG_INCOMING);
+    wait_join();
+    g_assert_cmpint(disconnects, == ,1);
+    g_assert(find_call(ext, 2));
+    teardown(ext);
+}
+
+/* Without a merge asked for, a call that ends is gone at once */
+static
+void
+test_hidl_no_merge(void)
+{
+    BinderExtCall* ext = setup();
+
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_ACTIVE, "+31621489831");
+    test_radio_call_info_mode(3, CALL_INFO_MSG_TYPE_CONNECTED, 22, "");
+    test_radio_call_info(1, CALL_INFO_MSG_TYPE_DISCONNECTED, "+31621489831");
+    g_assert_cmpint(disconnects, == ,1);
+    g_assert(!find_call(ext, 1));
+
+    /* Nor does the host itself wait, mid-merge or not */
+    g_assert_cmpuint(binder_ext_call_conference(ext,
+        BINDER_EXT_CALL_CONFERENCE_FLAGS_NONE, NULL, NULL, NULL), == ,0);
+    test_radio_call_info_mode(3, CALL_INFO_MSG_TYPE_DISCONNECTED, 22, "");
+    g_assert_cmpint(disconnects, == ,2);
+    g_assert_cmpuint(count_calls(ext), == ,0);
     teardown(ext);
 }
 
@@ -708,5 +988,19 @@ main(
         test_conference_party_joining);
     g_test_add_func("/ims_call/conference_party_hidden",
         test_conference_party_hidden);
+    g_test_add_func("/ims_call/conference_party_hung_up",
+        test_conference_party_hung_up);
+    g_test_add_func("/ims_call/conference_party_hung_up_alone",
+        test_conference_party_hung_up_alone);
+    g_test_add_func("/ims_call/conference_party_hung_up_listed",
+        test_conference_party_hung_up_listed);
+    g_test_add_func("/ims_call/hidl_merge_race", test_hidl_merge_race);
+    g_test_add_func("/ims_call/hidl_merge_not_joined",
+        test_hidl_merge_not_joined);
+    g_test_add_func("/ims_call/hidl_merge_host_ends",
+        test_hidl_merge_host_ends);
+    g_test_add_func("/ims_call/hidl_merge_id_reused",
+        test_hidl_merge_id_reused);
+    g_test_add_func("/ims_call/hidl_no_merge", test_hidl_no_merge);
     return g_test_run();
 }

@@ -129,16 +129,27 @@ test_radio_econf(
 }
 
 void
-test_radio_conf_info(
-    const char* const* parties)
+test_radio_conf_info_gone(
+    const char* const* parties,
+    const char* const* gone)
 {
     guint i;
 
     for (i = 0; i < MAX_HANDLERS; i++) {
         if (handlers[i].conf_info) {
-            handlers[i].conf_info(RADIO, parties, handlers[i].user_data);
+            handlers[i].conf_info(RADIO, parties, gone,
+                handlers[i].user_data);
         }
     }
+}
+
+void
+test_radio_conf_info(
+    const char* const* parties)
+{
+    static const char* const none[] = { NULL };
+
+    test_radio_conf_info_gone(parties, none);
 }
 
 void

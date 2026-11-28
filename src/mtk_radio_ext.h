@@ -60,12 +60,14 @@ typedef void (*MtkRadioExtEconfFunc)(
     void* user_data);
 
 /*
- * The parties still in the conference, by user_addr, NULL terminated,
- * from imsConferenceInfoIndication. Those that left aren't in it.
+ * From imsConferenceInfoIndication, by user_addr, both NULL terminated:
+ * the parties still in the conference, and those it says have left.
+ * Some servers just leave a party out once it's gone.
  */
 typedef void (*MtkRadioExtConfInfoFunc)(
     MtkRadioExt* radio,
     const char* const* parties,
+    const char* const* gone,
     void* user_data);
 
 typedef void (*MtkRadioExtSmsReportFunc)(

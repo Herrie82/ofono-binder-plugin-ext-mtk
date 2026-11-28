@@ -53,6 +53,9 @@ typedef struct mtk_ims_call {
     guint conf_id; /* the conference host, hidden as MPTY */
     guint32 joining; /* ids +ECONF added, the RIL drops them next */
     guint32 joined; /* ids kept as the conference's parties */
+    guint32 leaving; /* ids the RIL dropped mid-merge, +ECONF may follow */
+    guint leave_timer;
+    gint64 merge_until; /* a merge was asked for, it settles by then */
 } MtkImsCall;
 
 /* Call ids are small, a mask is enough */
@@ -60,6 +63,12 @@ typedef struct mtk_ims_call {
 
 /* MediaTek's call modes of a voice or video conference host */
 #define CALL_MODE_IS_CONF_HOST(mode) ((mode) == 22 || (mode) == 23)
+
+/* How long after a merge request a dropped call may still join */
+#define MERGE_WINDOW_US ((gint64)10 * G_USEC_PER_SEC)
+
+/* How long a call dropped mid-merge waits for its +ECONF */
+#define JOIN_WAIT_MS 1000
 
 static
 void
@@ -272,6 +281,45 @@ mtk_ims_call_drop(
     g_ptr_array_remove(self->calls, call);
 }
 
+/* The calls the RIL dropped didn't join after all, report them gone */
+static
+void
+mtk_ims_call_flush_leaving(
+    MtkImsCall* self)
+{
+    gboolean dropped = FALSE;
+
+    if (self->leave_timer) {
+        g_source_remove(self->leave_timer);
+        self->leave_timer = 0;
+    }
+    for (guint i = self->calls->len; i > 0; i--) {
+        BinderExtCallInfo* call = g_ptr_array_index(self->calls, i - 1);
+
+        if (self->leaving & CALL_BIT(call->call_id)) {
+            mtk_ims_call_drop(self, call);
+            dropped = TRUE;
+        }
+    }
+    self->leaving = 0;
+    if (dropped) {
+        g_signal_emit(self, mtk_ims_call_signals[SIGNAL_CALL_STATE_CHANGED],
+            0);
+    }
+}
+
+static
+gboolean
+mtk_ims_call_leave_timeout(
+    gpointer user_data)
+{
+    MtkImsCall* self = THIS(user_data);
+
+    self->leave_timer = 0;
+    mtk_ims_call_flush_leaving(self);
+    return G_SOURCE_REMOVE;
+}
+
 /* The conference's parties follow its host, and end with it */
 static
 void
@@ -310,7 +358,22 @@ mtk_ims_call_handle_econf(
 
     if (added) {
         self->conf_id = conf_id;
-        self->joining |= bit;
+        if (self->leaving & bit) {
+            /* The RIL dropped it first, it was joining all along */
+            BinderExtCallInfo* call = mtk_ims_call_find(self, call_id);
+            const BinderExtCallInfo* host = mtk_ims_call_find(self, conf_id);
+
+            self->leaving &= ~bit;
+            self->joined |= bit;
+            if (call) {
+                call->state = host ? host->state :
+                    BINDER_EXT_CALL_STATE_ACTIVE;
+                g_signal_emit(self,
+                    mtk_ims_call_signals[SIGNAL_CALL_STATE_CHANGED], 0);
+            }
+        } else {
+            self->joining |= bit;
+        }
     } else {
         self->joining &= ~bit;
         if (self->joined & bit) {
@@ -326,21 +389,57 @@ mtk_ims_call_handle_econf(
     }
 }
 
+/* Is the call one of the listed parties? */
+static
+gboolean
+mtk_ims_call_conf_listed(
+    const BinderExtCallInfo* call,
+    const char* const* parties)
+{
+    for (const char* const* p = parties; p && *p; p++) {
+        if (mtk_util_conf_party_is(*p, call->number)) {
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
 /*
  * A party that hangs up gets no +ECONF, the conference server only says
- * who is still in it. Drop the parties that aren't, but only when every
- * party listed is one of ours: a list we can't place says nothing.
+ * who is still in it. Drop the parties it says have left, and those it
+ * no longer lists, but only when every party listed is one of ours: a
+ * list we can't place says nothing about who's missing. The Radon's
+ * lists name the host itself too, they have to say who left.
  */
 static
 void
 mtk_ims_call_handle_conf_info(
     MtkRadioExt* radio,
     const char* const* parties,
+    const char* const* gone,
     void* user_data)
 {
     MtkImsCall* self = THIS(user_data);
     guint32 present = 0;
     gboolean dropped = FALSE;
+
+    for (guint i = self->calls->len; i > 0; i--) {
+        BinderExtCallInfo* call = g_ptr_array_index(self->calls, i - 1);
+        const guint32 bit = CALL_BIT(call->call_id);
+
+        if ((self->joined & bit) && mtk_ims_call_conf_listed(call, gone) &&
+            !mtk_ims_call_conf_listed(call, parties)) {
+            DBG("conference party %u hung up", call->call_id);
+            self->joined &= ~bit;
+            mtk_ims_call_drop(self, call);
+            dropped = TRUE;
+        }
+    }
+    if (dropped) {
+        g_signal_emit(self, mtk_ims_call_signals[SIGNAL_CALL_STATE_CHANGED],
+            0);
+        dropped = FALSE;
+    }
 
     if (!self->joined || !parties || !parties[0]) {
         /* Nobody listed: the host's own end clears the parties */
@@ -403,9 +502,10 @@ mtk_ims_call_handle_call_info(
     }
 
     call = mtk_ims_call_find(self, call_id);
-    if (call && (self->joined & bit)) {
+    if (call && ((self->joined | self->leaving) & bit)) {
         /* The RIL gave the id of a party to a new call */
         self->joined &= ~bit;
+        self->leaving &= ~bit;
         mtk_ims_call_drop(self, call);
         call = NULL;
     }
@@ -438,9 +538,29 @@ mtk_ims_call_handle_call_info(
         return;
     }
 
+    if (state == BINDER_EXT_CALL_STATE_DISCONNECTED && bit &&
+        !(call->flags & BINDER_EXT_CALL_FLAG_MPTY) &&
+        g_get_monotonic_time() < self->merge_until) {
+        /*
+         * Mid-merge some RILs (the Radon's) drop a call before +ECONF
+         * says it joined. Hold its end back a moment.
+         */
+        self->leaving |= bit;
+        if (!self->leave_timer) {
+            self->leave_timer = g_timeout_add(JOIN_WAIT_MS,
+                mtk_ims_call_leave_timeout, self);
+        }
+        return;
+    }
+
     call->state = state;
     if (call_id == self->conf_id) {
         mtk_ims_call_update_joined(self, state);
+    }
+    if (state == BINDER_EXT_CALL_STATE_DISCONNECTED &&
+        (call->flags & BINDER_EXT_CALL_FLAG_MPTY)) {
+        /* A host that ends before any +ECONF takes the waiting calls */
+        mtk_ims_call_flush_leaving(self);
     }
 
     if (msg_type == CALL_INFO_MSG_TYPE_DISCONNECTED) {
@@ -707,6 +827,8 @@ mtk_ims_call_conference(
     GDestroyNotify destroy,
     void* user_data)
 {
+    /* Over HIDL the plugin sends it, the RIL still drops calls on it */
+    THIS(ext)->merge_until = g_get_monotonic_time() + MERGE_WINDOW_US;
     if (THIS(ext)->aidl) {
         /* void conference(in int serial); */
         return mtk_ims_call_simple(ext, RADIO_VOICE_REQ_CONFERENCE,
@@ -863,6 +985,9 @@ mtk_ims_call_finalize(
 {
     MtkImsCall* self = THIS(object);
 
+    if (self->leave_timer) {
+        g_source_remove(self->leave_timer);
+    }
     mtk_radio_ext_remove_handler(self->radio_ext, self->call_info_id);
     mtk_radio_ext_remove_handler(self->radio_ext, self->econf_id);
     mtk_radio_ext_remove_handler(self->radio_ext, self->conf_info_id);

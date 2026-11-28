@@ -374,20 +374,22 @@ mtk_radio_ext_emit_conf_info(
     guint count)
 {
     GPtrArray* parties = g_ptr_array_new();
+    GPtrArray* gone = g_ptr_array_new();
 
     for (guint i = 0; i < count; i++) {
-        const gboolean gone = mtk_util_conf_party_gone(statuses[i]);
-
         DBG("%s: conference party %u: %s %s", self->slot, i,
             user_addrs[i] ? user_addrs[i] : "", statuses[i] ? statuses[i] : "");
-        if (!gone && user_addrs[i]) {
-            g_ptr_array_add(parties, (gpointer)user_addrs[i]);
+        if (user_addrs[i]) {
+            g_ptr_array_add(mtk_util_conf_party_gone(statuses[i]) ?
+                gone : parties, (gpointer)user_addrs[i]);
         }
     }
     g_ptr_array_add(parties, NULL);
+    g_ptr_array_add(gone, NULL);
     g_signal_emit(self, mtk_radio_ext_signals[SIGNAL_CONF_INFO], 0,
-        parties->pdata);
+        parties->pdata, gone->pdata);
     g_ptr_array_free(parties, TRUE);
+    g_ptr_array_free(gone, TRUE);
 }
 
 void
@@ -1909,7 +1911,7 @@ mtk_radio_ext_class_init(
     mtk_radio_ext_signals[SIGNAL_CONF_INFO] =
         g_signal_new(SIGNAL_CONF_INFO_NAME, G_OBJECT_CLASS_TYPE(klass),
             G_SIGNAL_RUN_FIRST, 0, NULL, NULL, NULL, G_TYPE_NONE,
-            1, G_TYPE_POINTER);
+            2, G_TYPE_POINTER, G_TYPE_POINTER);
     mtk_radio_ext_signals[SIGNAL_CALL_INFO] =
         g_signal_new(SIGNAL_CALL_INFO_NAME, G_OBJECT_CLASS_TYPE(klass),
             G_SIGNAL_RUN_FIRST, 0, NULL, NULL, NULL, G_TYPE_NONE,

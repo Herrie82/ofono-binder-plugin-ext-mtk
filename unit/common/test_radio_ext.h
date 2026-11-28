@@ -74,6 +74,8 @@ void test_radio_call_info_mode(guint id, CallInfoMsgType type, guint mode,
 void test_radio_econf(guint conf_id, guint call_id, gboolean added);
 /* The parties still in the conference, NULL terminated */
 void test_radio_conf_info(const char* const* parties);
+void test_radio_conf_info_gone(const char* const* parties,
+    const char* const* gone);
 void test_radio_ims_reg_status(ImsRegStatusReportType status);
 void test_radio_ims_registration_info(int register_state, int capability);
 void test_radio_sms_status_report(const void* pdu, guint len);
