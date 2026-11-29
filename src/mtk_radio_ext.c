@@ -36,8 +36,17 @@
 #include <gutil_log.h>
 #include <gutil_macros.h>
 
-/* Long enough for an SMS to go out over a slow IMS connection */
 #define MTK_RADIO_REQUEST_TIMEOUT_SEC (60)
+
+/*
+ * The modem answers sendImsSmsEx only when the network has taken the
+ * message or the modem's IMS stack has given up on it, which takes it
+ * about 130 s when no SIP answer reaches it (a Q25 whose firewall
+ * dropped them). The answer carries the message reference that status
+ * reports quote, so it is worth waiting for. MediaTek's own ImsService
+ * has no limit at all.
+ */
+#define MTK_RADIO_SMS_REQUEST_TIMEOUT_SEC (300)
 
 typedef GObjectClass MtkRadioExtClass;
 
@@ -956,6 +965,19 @@ mtk_radio_ext_request_timeout(
 
 static
 void
+mtk_radio_ext_request_set_timeout(
+    MtkRadioExtRequest* req,
+    guint sec)
+{
+    if (req->timeout_id) {
+        g_source_remove(req->timeout_id);
+    }
+    req->timeout_id = g_timeout_add_seconds(sec,
+        mtk_radio_ext_request_timeout, req);
+}
+
+static
+void
 mtk_radio_ext_request_default_free(
     MtkRadioExtRequest* req)
 {
@@ -1720,6 +1742,8 @@ mtk_radio_ext_send_ims_sms_ex(
                 complete, destroy, user_data);
         const guint req_id = req->base.id;
 
+        mtk_radio_ext_request_set_timeout(&req->base,
+            MTK_RADIO_SMS_REQUEST_TIMEOUT_SEC);
         DBG("%s: sendImsSmsEx request id=%u code=%u expected_resp=%u pdu_len=%u",
             self->slot, req_id, code, resp_code, (unsigned int)pdu_len);
 
