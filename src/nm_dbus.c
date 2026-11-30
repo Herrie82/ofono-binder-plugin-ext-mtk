@@ -244,6 +244,20 @@ nm_info_ssid(
     return ssid ? ssid : g_strdup("");
 }
 
+/*
+ * NetworkManager's Strength is a quality in percent, which it makes from
+ * the dBm as 0 at -100 and below, 100 at -40 and above, linear between
+ * (nm_wifi_utils_level_to_quality). CmWifi has ConnMan's scale, the RSSI
+ * plus 120, so turn it back into dBm first: dBm = quality * 0.6 - 100.
+ */
+static
+guint
+nm_info_strength(
+    guint quality)
+{
+    return 20 + (MIN(quality, 100) * 3 + 2) / 5;
+}
+
 static
 void
 nm_info_update_wifi(
@@ -257,7 +271,7 @@ nm_info_update_wifi(
         NULL;
     const guint mtu = have_ap ? nm_info_uint(nm_info->iface_proxy, "Mtu") : 0;
     const guint strength = have_ap ?
-        nm_info_uint(nm_info->ap_proxy, "Strength") : 0;
+        nm_info_strength(nm_info_uint(nm_info->ap_proxy, "Strength")) : 0;
 
     /* ConnMan's BSSID, which the modem took, is lower case */
     if (bssid) {

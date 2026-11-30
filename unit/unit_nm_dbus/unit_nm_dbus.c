@@ -484,46 +484,55 @@ test_wifi(void)
     g_assert_cmpstr(last_bssid, == ,"34:97:f6:01:b9:fc");
     g_assert_cmpstr(last_mac, == ,"BC:38:98:A8:38:60");
     g_assert_cmpuint(last_mtu, == ,1500);
-    g_assert_cmpuint(last_strength, == ,62);
+    /* 62 % is -62.8 dBm, ConnMan's 57 */
+    g_assert_cmpuint(last_strength, == ,57);
     g_assert_cmpstr(last_addr, == ,"192.168.1.233/24 192.168.1.1");
     g_assert_cmpstr(last_dns, == ,"1 192.168.1.1");
 
     /* A new strength is reported, the same one isn't */
     nm_set_strength(70);
     wait_wifi(2);
-    g_assert_cmpuint(last_strength, == ,70);
+    g_assert_cmpuint(last_strength, == ,62);
     nm_set_strength(70);
     run_quiet();
     g_assert_cmpint(wifi_calls, == ,2);
 
+    /* NetworkManager's 100 % is -40 dBm and above, its 0 -100 and below */
+    nm_set_strength(100);
+    wait_wifi(3);
+    g_assert_cmpuint(last_strength, == ,80);
+    nm_set_strength(0);
+    wait_wifi(4);
+    g_assert_cmpuint(last_strength, == ,20);
+
     /* Roaming to a hidden network */
     nm_set_active_ap(AP2);
-    wait_wifi(3);
+    wait_wifi(5);
     g_assert(last_wifi);
     g_assert_cmpstr(last_ssid, == ,"");
     g_assert_cmpstr(last_bssid, == ,"34:97:f6:01:b9:fd");
-    g_assert_cmpuint(last_strength, == ,40);
+    g_assert_cmpuint(last_strength, == ,44);
 
     /* The other access point's changes don't count any more */
     nm_set_strength(80);
     run_quiet();
-    g_assert_cmpint(wifi_calls, == ,3);
+    g_assert_cmpint(wifi_calls, == ,5);
 
     /* A new MTU on the device */
     g_mutex_lock(&nm_lock);
     nm_mtu = 1400;
     g_mutex_unlock(&nm_lock);
     nm_changed(DEV_WLAN, DEV_IFACE, "Mtu", g_variant_new_uint32(1400));
-    wait_wifi(4);
+    wait_wifi(6);
     g_assert_cmpuint(last_mtu, == ,1400);
 
     /* Gone */
     nm_set_active_ap(NULL);
-    wait_wifi(5);
+    wait_wifi(7);
     g_assert(!last_wifi);
     nm_set_active_ap(NULL);
     run_quiet();
-    g_assert_cmpint(wifi_calls, == ,5);
+    g_assert_cmpint(wifi_calls, == ,7);
     g_assert_cmpint(calls, == ,1);
     nm_info_free(&nm);
 }
