@@ -362,11 +362,14 @@ on_address(
     const char* addr,
     guint32 prefix,
     const char* gateway,
+    const CmIpv6* ipv6,
     guint32 dns_count,
     const char* dns,
     void* user_data)
 {
     g_assert(user_data == &calls);
+    /* NetworkManager's IPv4 configuration is all that's followed */
+    g_assert_null(ipv6);
     calls++;
     g_string_append_c(order, 'a');
     g_free(last_addr);

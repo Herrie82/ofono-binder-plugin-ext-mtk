@@ -144,18 +144,18 @@ test_dns(void)
         G_VARIANT_TYPE_UINT32, addrs, G_N_ELEMENTS(addrs), sizeof(addrs[0])));
     GVariant* wrong = g_variant_ref_sink(g_variant_new_string("x"));
     guint32 count = 0;
-    char* dns = mtk_util_dns_servers(v, &count);
+    char* dns = mtk_util_dns_servers(v, FALSE, &count);
 
     g_assert_cmpstr(dns, == ,"8.8.8.8,1.1.1.1");
     g_assert_cmpuint(count, == ,2);
     g_free(dns);
 
-    dns = mtk_util_dns_servers(wrong, &count);
+    dns = mtk_util_dns_servers(wrong, FALSE, &count);
     g_assert_cmpstr(dns, == ,"");
     g_assert_cmpuint(count, == ,0);
     g_free(dns);
 
-    dns = mtk_util_dns_servers(NULL, &count);
+    dns = mtk_util_dns_servers(NULL, TRUE, &count);
     g_assert_cmpstr(dns, == ,"");
     g_free(dns);
 
@@ -190,6 +190,71 @@ test_quote_dns(void)
 
 static
 void
+test_ipv6_usable(void)
+{
+    static const struct {
+        const char* addr;
+        gboolean usable;
+    } tests[] = {
+        { "2001:db8::2", TRUE },
+        { "2a02:a45f:1::1234:5678:9abc:def0", TRUE },
+        { "64:ff9b::c000:201", TRUE },
+        { "fe80::1", FALSE },                   /* link-local */
+        { "febf::1", FALSE },
+        { "fc00::1", FALSE },                   /* unique local */
+        { "fd12:3456:789a::1", FALSE },
+        { "fe00::1", TRUE },                    /* next to both, but neither */
+        { "fec0::1", TRUE },
+        { "::1", FALSE },
+        { "::", FALSE },
+        { "ff02::1", FALSE },
+        { "::ffff:192.168.1.2", FALSE },
+        { "192.168.1.2", FALSE },
+        { "2001:db8::2/64", FALSE },
+        { "fe80::1%wlan0", FALSE },
+        { "not an address", FALSE },
+        { "", FALSE },
+        { NULL, FALSE }
+    };
+    guint i;
+
+    for (i = 0; i < G_N_ELEMENTS(tests); i++) {
+        g_assert_cmpint(mtk_util_ipv6_usable(tests[i].addr), == ,
+            tests[i].usable);
+    }
+}
+
+static
+void
+test_dns_connman_ipv6(void)
+{
+    /* With an IPv6 address the modem takes the IPv6 servers it can reach */
+    static const char* servers[] = { "192.168.1.1", "fd00::1",
+        "2001:db8::53", "fe80::1", "9.9.9.9", "not an address" };
+    GVariant* v = g_variant_ref_sink(g_variant_new_strv(servers,
+        G_N_ELEMENTS(servers)));
+    const guint32 addrs[] = { inet_addr("8.8.8.8") };
+    GVariant* nm = g_variant_ref_sink(g_variant_new_fixed_array(
+        G_VARIANT_TYPE_UINT32, addrs, G_N_ELEMENTS(addrs), sizeof(addrs[0])));
+    guint32 count = 0;
+    char* dns = mtk_util_dns_servers(v, TRUE, &count);
+
+    g_assert_cmpstr(dns, == ,"192.168.1.1,2001:db8::53,9.9.9.9");
+    g_assert_cmpuint(count, == ,3);
+    g_free(dns);
+
+    /* NetworkManager's are IPv4 either way */
+    dns = mtk_util_dns_servers(nm, TRUE, &count);
+    g_assert_cmpstr(dns, == ,"8.8.8.8");
+    g_assert_cmpuint(count, == ,1);
+    g_free(dns);
+
+    g_variant_unref(v);
+    g_variant_unref(nm);
+}
+
+static
+void
 test_dns_connman(void)
 {
     /* ConnMan's strings, IPv6 and all; the modem takes IPv4 */
@@ -199,14 +264,14 @@ test_dns_connman(void)
         G_N_ELEMENTS(servers)));
     GVariant* none = g_variant_ref_sink(g_variant_new_strv(servers + 1, 1));
     guint32 count = 0;
-    char* dns = mtk_util_dns_servers(v, &count);
+    char* dns = mtk_util_dns_servers(v, FALSE, &count);
 
     g_assert_cmpstr(dns, == ,"192.168.1.1,9.9.9.9");
     g_assert_cmpuint(count, == ,2);
     g_free(dns);
 
     count = 7;
-    dns = mtk_util_dns_servers(none, &count);
+    dns = mtk_util_dns_servers(none, FALSE, &count);
     g_assert_cmpstr(dns, == ,"");
     g_assert_cmpuint(count, == ,0);
     g_free(dns);
@@ -666,6 +731,8 @@ main(
     g_test_add_func("/util/status_report_ref", test_status_report_ref);
     g_test_add_func("/util/emergency_number", test_emergency_number);
     g_test_add_func("/util/country", test_country);
+    g_test_add_func("/util/ipv6_usable", test_ipv6_usable);
+    g_test_add_func("/util/dns_connman_ipv6", test_dns_connman_ipv6);
     g_test_add_func("/util/wfc_preference", test_wfc_preference);
     g_test_add_func("/util/ims_bearer", test_ims_bearer);
     g_test_add_func("/util/wfc_pdn_wifi", test_wfc_pdn_wifi);

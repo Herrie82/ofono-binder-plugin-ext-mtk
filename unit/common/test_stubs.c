@@ -78,9 +78,7 @@ gboolean
 nm_initialize(
     NMInfo* nm_info,
     const char* iface_name,
-    void (*callback)(const char* ipv4_addr, guint32 ipv4_prefix_len,
-        const char* ipv4_gateway, guint32 dns_count, const char* dns_servers,
-        void* user_data),
+    CmWatchFunc callback,
     CmWifiFunc wifi_callback,
     void* user_data)
 {
@@ -135,7 +133,20 @@ test_cm_address(
     const char* addr)
 {
     g_assert(test_cm_func);
-    test_cm_func(addr, 24, "192.168.1.1", 1, "192.168.1.1", test_cm_data);
+    test_cm_func(addr, 24, "192.168.1.1", NULL, 1, "192.168.1.1",
+        test_cm_data);
+}
+
+void
+test_cm_address6(
+    const char* addr,
+    const char* addr6)
+{
+    const CmIpv6 ipv6 = { addr6, 64, "fe80::1" };
+
+    g_assert(test_cm_func);
+    test_cm_func(addr, 24, "192.168.1.1", &ipv6, 1, "192.168.1.1",
+        test_cm_data);
 }
 
 void

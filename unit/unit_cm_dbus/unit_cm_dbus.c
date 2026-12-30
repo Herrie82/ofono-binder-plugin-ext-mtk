@@ -41,6 +41,9 @@ typedef struct fake_service {
     const char* addr;
     const char* netmask;
     const char* gateway;
+    const char* addr6;      /* NULL: no IPv6 at all */
+    guint8 prefix6;
+    const char* gateway6;
     const char* const* dns;
     const char* ssid;
     const char* bssid;
@@ -50,6 +53,7 @@ typedef struct fake_service {
 } FakeService;
 
 static const char* const test_dns[] = { "192.168.1.1", "fd00::1", NULL };
+static const char* const test_dns6[] = { "192.168.1.1", "2001:db8::53", NULL };
 
 static GTestDBus* test_bus;
 static GDBusConnection* cm_conn;    /* ConnMan's connection */
@@ -73,7 +77,7 @@ GVariant*
 fake_service_props(
     const FakeService* s)
 {
-    GVariantBuilder props, ethernet, ipv4;
+    GVariantBuilder props, ethernet, ipv4, ipv6;
 
     g_variant_builder_init(&props, G_VARIANT_TYPE_VARDICT);
     g_variant_builder_add(&props, "{sv}", "Type",
@@ -122,6 +126,21 @@ fake_service_props(
     }
     g_variant_builder_add(&props, "{sv}", "IPv4",
         g_variant_builder_end(&ipv4));
+    g_variant_builder_init(&ipv6, G_VARIANT_TYPE_VARDICT);
+    if (s->addr6) {
+        g_variant_builder_add(&ipv6, "{sv}", "Method",
+            g_variant_new_string("auto"));
+        g_variant_builder_add(&ipv6, "{sv}", "Address",
+            g_variant_new_string(s->addr6));
+        g_variant_builder_add(&ipv6, "{sv}", "PrefixLength",
+            g_variant_new_byte(s->prefix6));
+        if (s->gateway6) {
+            g_variant_builder_add(&ipv6, "{sv}", "Gateway",
+                g_variant_new_string(s->gateway6));
+        }
+    }
+    g_variant_builder_add(&props, "{sv}", "IPv6",
+        g_variant_builder_end(&ipv6));
     g_variant_builder_add(&props, "{sv}", "Nameservers",
         g_variant_new_strv(s->dns ? (const char**)s->dns : NULL,
             s->dns ? -1 : 0));
@@ -283,6 +302,7 @@ static guint last_strength;
 static char* last_addr;
 static guint32 last_prefix;
 static char* last_gateway;
+static char* last_ipv6;     /* "address/prefix gateway", NULL if none */
 static guint32 last_dns_count;
 static char* last_dns;
 
@@ -292,6 +312,7 @@ on_address(
     const char* addr,
     guint32 prefix,
     const char* gateway,
+    const CmIpv6* ipv6,
     guint32 dns_count,
     const char* dns,
     void* user_data)
@@ -301,7 +322,12 @@ on_address(
     g_string_append_c(order, 'a');
     g_free(last_addr);
     g_free(last_gateway);
+    g_free(last_ipv6);
     g_free(last_dns);
+    /* Never one without an IPv4 address, and its gateway is never NULL */
+    g_assert(!ipv6 || (addr && ipv6->addr && ipv6->gateway));
+    last_ipv6 = ipv6 ? g_strdup_printf("%s/%u %s", ipv6->addr,
+        ipv6->prefix_len, ipv6->gateway) : NULL;
     last_addr = g_strdup(addr);
     last_prefix = prefix;
     last_gateway = g_strdup(gateway);
@@ -438,6 +464,7 @@ teardown(
     run_quiet();
     g_clear_pointer(&last_addr, g_free);
     g_clear_pointer(&last_gateway, g_free);
+    g_clear_pointer(&last_ipv6, g_free);
     g_clear_pointer(&last_dns, g_free);
     g_clear_pointer(&last_ssid, g_free);
     g_clear_pointer(&last_bssid, g_free);
@@ -464,9 +491,10 @@ test_connman_starts_later(void)
     g_assert_cmpstr(last_addr, == ,"192.168.1.244");
     g_assert_cmpuint(last_prefix, == ,24);
     g_assert_cmpstr(last_gateway, == ,"192.168.1.1");
-    /* The IPv6 server is not for the modem */
+    /* The IPv6 server is not for the modem, which has no IPv6 address */
     g_assert_cmpstr(last_dns, == ,"192.168.1.1");
     g_assert_cmpuint(last_dns_count, == ,1);
+    g_assert_null(last_ipv6);
     teardown(watch);
 }
 
@@ -543,6 +571,95 @@ test_changes(void)
     run_quiet();
     g_assert_cmpint(cm_queries, == ,queries);
     g_assert_cmpint(calls, == ,3);
+    teardown(watch);
+}
+
+static
+void
+test_ipv6(void)
+{
+    CmWatch* watch = setup();
+    FakeService* wifi = cm_add("/net/connman/service/wifi_home", "wlan0",
+        "online", "192.168.1.244");
+
+    /* Both from the start, and the IPv6 server with them */
+    wifi->addr6 = "2001:db8::2";
+    wifi->prefix6 = 64;
+    wifi->gateway6 = "fe80::1";
+    wifi->dns = test_dns6;
+    cm_start();
+    wait_calls(1);
+    g_assert_cmpstr(last_addr, == ,"192.168.1.244");
+    g_assert_cmpstr(last_ipv6, == ,"2001:db8::2/64 fe80::1");
+    g_assert_cmpstr(last_dns, == ,"192.168.1.1,2001:db8::53");
+    g_assert_cmpuint(last_dns_count, == ,2);
+
+    /* Another prefix from the router */
+    wifi->addr6 = "2001:db8:1::2";
+    wifi->prefix6 = 56;
+    cm_property_changed(cm_conn, wifi->path, "IPv6",
+        g_variant_new_string("whatever"));
+    wait_calls(2);
+    g_assert_cmpstr(last_ipv6, == ,"2001:db8:1::2/56 fe80::1");
+
+    /* No router any more */
+    wifi->gateway6 = NULL;
+    cm_property_changed(cm_conn, wifi->path, "IPv6",
+        g_variant_new_string("whatever"));
+    wait_calls(3);
+    g_assert_cmpstr(last_ipv6, == ,"2001:db8:1::2/56 ");
+
+    /* Nothing new, nothing said */
+    cm_property_changed(cm_conn, wifi->path, "IPv6",
+        g_variant_new_string("whatever"));
+    run_quiet();
+    g_assert_cmpint(calls, == ,3);
+
+    /* A unique local address is not for the modem, nor the server then */
+    wifi->addr6 = "fd12:3456::2";
+    wifi->gateway6 = "fe80::1";
+    cm_property_changed(cm_conn, wifi->path, "IPv6",
+        g_variant_new_string("whatever"));
+    wait_calls(4);
+    g_assert_cmpstr(last_addr, == ,"192.168.1.244");
+    g_assert_null(last_ipv6);
+    g_assert_cmpstr(last_dns, == ,"192.168.1.1");
+    g_assert_cmpuint(last_dns_count, == ,1);
+
+    /* Nor is a link-local one: nothing changes for the modem */
+    wifi->addr6 = "fe80::a037:5aff:fe4d:cd76";
+    cm_property_changed(cm_conn, wifi->path, "IPv6",
+        g_variant_new_string("whatever"));
+    run_quiet();
+    g_assert_cmpint(calls, == ,4);
+
+    /* A global one again, then IPv6 gone altogether */
+    wifi->addr6 = "2001:db8::2";
+    wifi->prefix6 = 64;
+    cm_property_changed(cm_conn, wifi->path, "IPv6",
+        g_variant_new_string("whatever"));
+    wait_calls(5);
+    g_assert_cmpstr(last_ipv6, == ,"2001:db8::2/64 fe80::1");
+    /* The same address with another prefix length is news too */
+    wifi->prefix6 = 60;
+    cm_property_changed(cm_conn, wifi->path, "IPv6",
+        g_variant_new_string("whatever"));
+    wait_calls(6);
+    g_assert_cmpstr(last_ipv6, == ,"2001:db8::2/60 fe80::1");
+    wifi->addr6 = NULL;
+    cm_property_changed(cm_conn, wifi->path, "IPv6",
+        g_variant_new_string("whatever"));
+    wait_calls(7);
+    g_assert_null(last_ipv6);
+    g_assert_cmpstr(last_addr, == ,"192.168.1.244");
+
+    /* IPv6 alone isn't told: the modem is given the IPv4 address first */
+    wifi->addr6 = "2001:db8::2";
+    wifi->addr = NULL;
+    cm_services_changed(cm_conn);
+    wait_calls(8);
+    g_assert_null(last_addr);
+    g_assert_null(last_ipv6);
     teardown(watch);
 }
 
@@ -836,6 +953,7 @@ main(
     g_test_add_func("/cm_dbus/only_our_interface_connected",
         test_only_our_interface_connected);
     g_test_add_func("/cm_dbus/changes", test_changes);
+    g_test_add_func("/cm_dbus/ipv6", test_ipv6);
     g_test_add_func("/cm_dbus/disconnect", test_disconnect);
     g_test_add_func("/cm_dbus/connman_restarts", test_connman_restarts);
     g_test_add_func("/cm_dbus/wifi", test_wifi);

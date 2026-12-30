@@ -542,10 +542,33 @@ mtk_radio_ext_set_wifi_ip_address(
     const char* ipv4_addr,
     guint32 ipv4_prefix_len,
     const char* ipv4_gateway,
+    const char* ipv6_addr,
+    guint ipv6_prefix_len,
+    const char* ipv6_gateway,
     guint32 dns_count,
     const char* dns_servers)
 {
     test_radio.wifi_ip++;
+    g_strlcpy(test_radio.last_ipv6, ipv6_addr ? ipv6_addr : "",
+        sizeof(test_radio.last_ipv6));
+    test_radio.last_ipv6_prefix = ipv6_prefix_len;
+    g_strlcpy(test_radio.last_ipv6_gateway, ipv6_gateway ? ipv6_gateway : "",
+        sizeof(test_radio.last_ipv6_gateway));
+}
+
+void
+mtk_radio_ext_set_wfc_config(
+    MtkRadioExt* self,
+    guint setting,
+    const char* ifname,
+    const char* value)
+{
+    test_radio.wfc_configs++;
+    test_radio.last_wfc_config = setting;
+    g_strlcpy(test_radio.last_wfc_config_name, ifname,
+        sizeof(test_radio.last_wfc_config_name));
+    g_strlcpy(test_radio.last_wfc_config_value, value,
+        sizeof(test_radio.last_wfc_config_value));
 }
 
 static

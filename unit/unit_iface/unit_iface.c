@@ -264,7 +264,8 @@ static const TestCode test_codes_2_0[] = {
     { MTK_RADIO_REQ_SET_WIFI_ASSOCIATED, 142, "setWifiAssociated" },
     { MTK_RADIO_REQ_SET_WIFI_SIGNAL_LEVEL, 143, "setWifiSignalLevel" },
     { MTK_RADIO_REQ_SET_WIFI_IP_ADDRESS, 144, "setWifiIpAddress" },
-    { MTK_RADIO_REQ_SET_LOCATION_INFO, 147, "setLocationInfo" }
+    { MTK_RADIO_REQ_SET_LOCATION_INFO, 147, "setLocationInfo" },
+    { MTK_RADIO_REQ_SET_WFC_CONFIG, 145, "setWfcConfig" }
 };
 
 /*
@@ -296,7 +297,8 @@ static const TestCode test_codes_1_0[] = {
     { MTK_RADIO_REQ_SET_WIFI_SIGNAL_LEVEL, 142, "setWifiSignalLevel" },
     { MTK_RADIO_REQ_SET_WIFI_IP_ADDRESS, 143, "setWifiIpAddress" },
     { MTK_RADIO_REQ_SET_LOCATION_INFO, 146, "setLocationInfo" },
-    { MTK_RADIO_REQ_SET_IMS_CFG_FEATURE_VALUE, 153, "setImsCfgFeatureValue" }
+    { MTK_RADIO_REQ_SET_IMS_CFG_FEATURE_VALUE, 153, "setImsCfgFeatureValue" },
+    { MTK_RADIO_REQ_SET_WFC_CONFIG, 144, "setWfcConfig" }
 };
 
 /* IMtkRadioEx@3.0, which must stay as it was */
@@ -310,7 +312,8 @@ static const TestCode test_codes_3_0[] = {
     { MTK_RADIO_REQ_SET_WIFI_ASSOCIATED, 138, "setWifiAssociated" },
     { MTK_RADIO_REQ_SET_WIFI_SIGNAL_LEVEL, 139, "setWifiSignalLevel" },
     { MTK_RADIO_REQ_SET_WIFI_IP_ADDRESS, 140, "setWifiIpAddress" },
-    { MTK_RADIO_REQ_SET_LOCATION_INFO, 144, "setLocationInfo" }
+    { MTK_RADIO_REQ_SET_LOCATION_INFO, 144, "setLocationInfo" },
+    { MTK_RADIO_REQ_SET_WFC_CONFIG, 141, "setWfcConfig" }
 };
 
 static
@@ -526,7 +529,8 @@ void
 test_hidl_3_0_wifi_ip_address(void)
 {
     test_write(mtk_radio_ext_iface_hidl_3_0.set_wifi_ip_address_args,
-        "wlan0", "192.168.1.2", "24", "192.168.1.1", "1", "192.168.1.1");
+        "wlan0", "192.168.1.2", "", "24", "0", "192.168.1.1", "", "1",
+        "192.168.1.1");
 
     /*
      * As MediaTek's MwiRIL fills it: ifName, ipv4Addr, ipv6Addr,
@@ -544,6 +548,91 @@ test_hidl_3_0_wifi_ip_address(void)
     test_assert_string(7, "");
     test_assert_string(8, "1");
     test_assert_string(9, "192.168.1.1");
+
+    /* Without an IPv6 address its prefix length and gateway aren't sent */
+    test_write(mtk_radio_ext_iface_hidl_3_0.set_wifi_ip_address_args,
+        "wlan0", "192.168.1.2", "", "24", "64", "192.168.1.1", "fe80::1",
+        "1", "192.168.1.1");
+    test_assert_string(3, "");
+    test_assert_string(5, "0");
+    test_assert_string(7, "");
+}
+
+static
+void
+test_hidl_3_0_wifi_ip_address_ipv6(void)
+{
+    test_write(mtk_radio_ext_iface_hidl_3_0.set_wifi_ip_address_args,
+        "wlan0", "192.168.1.2", "2001:db8::2", "24", "64", "192.168.1.1",
+        "fe80::1", "2", "192.168.1.1,2001:db8::53");
+
+    g_assert_cmpuint(test_args->len, == ,10);
+    test_assert_int(0, 9);
+    test_assert_string(1, "wlan0");
+    test_assert_string(2, "192.168.1.2");
+    test_assert_string(3, "2001:db8::2");
+    test_assert_string(4, "24");
+    test_assert_string(5, "64");
+    test_assert_string(6, "192.168.1.1");
+    test_assert_string(7, "fe80::1");
+    test_assert_string(8, "2");
+    test_assert_string(9, "192.168.1.1,2001:db8::53");
+}
+
+static
+void
+test_hidl_legacy_wifi_ip_address(void)
+{
+    /* 1.x and 2.x: separate arguments, the lengths and the count as ints */
+    g_assert(mtk_radio_ext_iface_hidl_1_0.set_wifi_ip_address_args ==
+        mtk_radio_ext_iface_hidl_2_0.set_wifi_ip_address_args);
+    g_assert(mtk_radio_ext_iface_hidl_2_0.set_wifi_ip_address_args !=
+        mtk_radio_ext_iface_hidl_3_0.set_wifi_ip_address_args);
+
+    test_write(mtk_radio_ext_iface_hidl_2_0.set_wifi_ip_address_args,
+        "wlan0", "192.168.1.2", "", "24", "64", "192.168.1.1", "fe80::1",
+        "1", "192.168.1.1");
+    g_assert_cmpuint(test_args->len, == ,9);
+    test_assert_string(0, "wlan0");
+    test_assert_string(1, "192.168.1.2");
+    test_assert_string(2, "");
+    test_assert_int(3, 24);
+    test_assert_int(4, 0);
+    test_assert_string(5, "192.168.1.1");
+    test_assert_string(6, "");
+    test_assert_int(7, 1);
+    test_assert_string(8, "192.168.1.1");
+
+    test_write(mtk_radio_ext_iface_hidl_2_0.set_wifi_ip_address_args,
+        "wlan0", "192.168.1.2", "2001:db8::2", "24", "64", "192.168.1.1",
+        "fe80::1", "2", "192.168.1.1,2001:db8::53");
+    g_assert_cmpuint(test_args->len, == ,9);
+    test_assert_string(1, "192.168.1.2");
+    test_assert_string(2, "2001:db8::2");
+    test_assert_int(3, 24);
+    test_assert_int(4, 64);
+    test_assert_string(5, "192.168.1.1");
+    test_assert_string(6, "fe80::1");
+    test_assert_int(7, 2);
+    test_assert_string(8, "192.168.1.1,2001:db8::53");
+}
+
+static
+void
+test_hidl_wfc_config(void)
+{
+    /* setWfcConfig(serial, setting, ifName, value), the same in all three */
+    g_assert(mtk_radio_ext_iface_hidl_1_0.wfc_config_args ==
+        mtk_radio_ext_iface_hidl_3_0.wfc_config_args);
+    g_assert(mtk_radio_ext_iface_hidl_2_0.wfc_config_args ==
+        mtk_radio_ext_iface_hidl_3_0.wfc_config_args);
+
+    test_write(mtk_radio_ext_iface_hidl_3_0.wfc_config_args,
+        (gint32)WFC_CONFIG_LOCATION_SETTING, "locenable", "1");
+    g_assert_cmpuint(test_args->len, == ,3);
+    test_assert_int(0, 1);
+    test_assert_string(1, "locenable");
+    test_assert_string(2, "1");
 }
 
 #define TEST_(name) "/iface/" name
@@ -567,6 +656,11 @@ int main(int argc, char* argv[])
     g_test_add_func(TEST_("hidl_3_0_strings"), test_hidl_3_0_strings);
     g_test_add_func(TEST_("hidl_3_0_wifi_ip_address"),
         test_hidl_3_0_wifi_ip_address);
+    g_test_add_func(TEST_("hidl_3_0_wifi_ip_address_ipv6"),
+        test_hidl_3_0_wifi_ip_address_ipv6);
+    g_test_add_func(TEST_("hidl_legacy_wifi_ip_address"),
+        test_hidl_legacy_wifi_ip_address);
+    g_test_add_func(TEST_("hidl_wfc_config"), test_hidl_wfc_config);
     ret = g_test_run();
     test_args_free();
     return ret;

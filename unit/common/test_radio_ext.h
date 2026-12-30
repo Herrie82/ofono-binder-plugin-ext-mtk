@@ -39,6 +39,13 @@ typedef struct test_radio_state {
     gboolean last_wfc_in_apm;
     char last_wifi_ifname[16];
     int wifi_ip;
+    char last_ipv6[48];         /* "" without one */
+    guint last_ipv6_prefix;
+    char last_ipv6_gateway[48];
+    int wfc_configs;
+    guint last_wfc_config;
+    char last_wfc_config_name[16];
+    char last_wfc_config_value[8];
     int wifi_associated;
     gboolean last_associated;
     char last_ssid[32];
@@ -121,6 +128,8 @@ extern int test_cm_live;
 
 /* Calls the live ConnMan watch's or NetworkManager backend's function */
 void test_cm_address(const char* addr);
+/* With an IPv6 address, prefix length 64 and the gateway fe80::1 */
+void test_cm_address6(const char* addr, const char* addr6);
 /* NULL ssid: connected to no access point */
 void test_cm_wifi(const char* ssid, const char* bssid, guint strength);
 

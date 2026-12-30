@@ -66,6 +66,8 @@ mtk_radio_ext_hidl_1_0_req_name(
         return "setWifiSignalLevel";
     case MTK_RADIO_REQ_1_0_SET_LOCATION_INFO:
         return "setLocationInfo";
+    case MTK_RADIO_REQ_1_0_SET_WFC_CONFIG:
+        return "setWfcConfig";
     case MTK_RADIO_REQ_1_0_ACKNOWLEDGE_LAST_INCOMING_GSM_SMS_EX:
         return "acknowledgeLastIncomingGsmSmsEx";
     default:
@@ -102,6 +104,8 @@ mtk_radio_ext_hidl_2_0_req_name(
         return "setWifiSignalLevel";
     case MTK_RADIO_REQ_2_0_SET_LOCATION_INFO:
         return "setLocationInfo";
+    case MTK_RADIO_REQ_2_0_SET_WFC_CONFIG:
+        return "setWfcConfig";
     case MTK_RADIO_REQ_2_0_ACKNOWLEDGE_LAST_INCOMING_GSM_SMS_EX:
         return "acknowledgeLastIncomingGsmSmsEx";
     default:
@@ -138,6 +142,8 @@ mtk_radio_ext_hidl_3_0_req_name(
         return "setWifiSignalLevel";
     case MTK_RADIO_REQ_3_0_SET_LOCATION_INFO:
         return "setLocationInfo";
+    case MTK_RADIO_REQ_3_0_SET_WFC_CONFIG:
+        return "setWfcConfig";
     default:
         return NULL;
     }
@@ -306,25 +312,34 @@ mtk_radio_ext_hidl_set_wifi_enabled_args(
     gbinder_writer_append_int32(args, cause);
 }
 
+/* Without an IPv6 address: "", a prefix length of 0 and no gateway */
 static void
 mtk_radio_ext_hidl_legacy_set_wifi_ip_address_args(
     GBinderWriter* args,
     va_list va)
 {
-    const char* if_name = va_arg(va, const char*);
+    const char* ifname = va_arg(va, const char*);
     const char* ipv4_addr = va_arg(va, const char*);
+    const char* ipv6_addr = va_arg(va, const char*);
     const char* ipv4_prefix_len = va_arg(va, const char*);
+    const char* ipv6_prefix_len = va_arg(va, const char*);
     const char* ipv4_gateway = va_arg(va, const char*);
+    const char* ipv6_gateway = va_arg(va, const char*);
     const char* dns_count = va_arg(va, const char*);
     const char* dns_servers = va_arg(va, const char*);
+    const gboolean ipv6 = ipv6_addr[0] != 0;
 
-    gbinder_writer_append_hidl_string_copy(args, if_name);
+    DBG("%s: %s/%s gateway %s, %s/%s gateway %s, %s DNS servers %s", ifname,
+        ipv4_addr, ipv4_prefix_len, ipv4_gateway, ipv6 ? ipv6_addr : "-",
+        ipv6 ? ipv6_prefix_len : "-", ipv6 ? ipv6_gateway : "-", dns_count,
+        dns_servers);
+    gbinder_writer_append_hidl_string_copy(args, ifname);
     gbinder_writer_append_hidl_string_copy(args, ipv4_addr);
-    gbinder_writer_append_hidl_string_copy(args, "");
+    gbinder_writer_append_hidl_string_copy(args, ipv6 ? ipv6_addr : "");
     gbinder_writer_append_int32(args, atoi(ipv4_prefix_len));
-    gbinder_writer_append_int32(args, 0);
+    gbinder_writer_append_int32(args, ipv6 ? atoi(ipv6_prefix_len) : 0);
     gbinder_writer_append_hidl_string_copy(args, ipv4_gateway);
-    gbinder_writer_append_hidl_string_copy(args, "");
+    gbinder_writer_append_hidl_string_copy(args, ipv6 ? ipv6_gateway : "");
     gbinder_writer_append_int32(args, atoi(dns_count));
     gbinder_writer_append_hidl_string_copy(args, dns_servers);
 }
@@ -334,37 +349,50 @@ mtk_radio_ext_hidl_3_0_set_wifi_ip_address_args(
     GBinderWriter* args,
     va_list va)
 {
-    const char* ifName = va_arg(va, const char*);
-    const char* ipv4Addr = va_arg(va, const char*);
-    const char* ipv4PrefixLen = va_arg(va, const char*);
-    const char* ipv4Gateway = va_arg(va, const char*);
-    const char* dnsCount = va_arg(va, const char*);
-    const char* dnsServers = va_arg(va, const char*);
+    const char* ifname = va_arg(va, const char*);
+    const char* ipv4_addr = va_arg(va, const char*);
+    const char* ipv6_addr = va_arg(va, const char*);
+    const char* ipv4_prefix_len = va_arg(va, const char*);
+    const char* ipv6_prefix_len = va_arg(va, const char*);
+    const char* ipv4_gateway = va_arg(va, const char*);
+    const char* ipv6_gateway = va_arg(va, const char*);
+    const char* dns_count = va_arg(va, const char*);
+    const char* dns_servers = va_arg(va, const char*);
+    const gboolean ipv6 = ipv6_addr[0] != 0;
+    /* The vector only points at the strings, which are sent after we return */
     const char* data[] = {
-        ifName,
-        ipv4Addr,
-        "",
-        ipv4PrefixLen,
-        "0", /* ipv6PrefixLen, a number as MediaTek's MwiRIL sends it */
-        ipv4Gateway,
-        "",
-        dnsCount,
-        dnsServers
+        gbinder_writer_strdup(args, ifname),
+        gbinder_writer_strdup(args, ipv4_addr),
+        ipv6 ? gbinder_writer_strdup(args, ipv6_addr) : "",
+        gbinder_writer_strdup(args, ipv4_prefix_len),
+        /* A number, as MediaTek's MwiRIL sends it */
+        ipv6 ? gbinder_writer_strdup(args, ipv6_prefix_len) : "0",
+        gbinder_writer_strdup(args, ipv4_gateway),
+        ipv6 ? gbinder_writer_strdup(args, ipv6_gateway) : "",
+        gbinder_writer_strdup(args, dns_count),
+        gbinder_writer_strdup(args, dns_servers)
     };
-    gssize count = sizeof(data) / sizeof(data[0]);
-    gssize i;
 
-    DBG("ifName: %s, ipv4Addr: %s, ipv4PrefixLen: %s, ipv4Gateway: %s, dnsCount: %s, dnsServers: %s",
-        ifName, ipv4Addr, ipv4PrefixLen, ipv4Gateway, dnsCount, dnsServers);
+    DBG("%s: %s/%s gateway %s, %s/%s gateway %s, %s DNS servers %s", ifname,
+        ipv4_addr, ipv4_prefix_len, ipv4_gateway, ipv6 ? ipv6_addr : "-",
+        ipv6 ? ipv6_prefix_len : "-", ipv6 ? ipv6_gateway : "-", dns_count,
+        dns_servers);
+    gbinder_writer_append_hidl_string_vec(args, data, G_N_ELEMENTS(data));
+}
 
-    /*
-     * The vector only points at the strings, and the transaction goes out
-     * after we return: two of them are on the caller's stack.
-     */
-    for (i = 0; i < count; i++) {
-        data[i] = gbinder_writer_strdup(args, data[i]);
-    }
-    gbinder_writer_append_hidl_string_vec(args, data, count);
+/* setWfcConfig(serial, setting, ifName, value) */
+static void
+mtk_radio_ext_hidl_wfc_config_args(
+    GBinderWriter* args,
+    va_list va)
+{
+    const gint32 setting = va_arg(va, gint32);
+    const char* ifname = va_arg(va, const char*);
+    const char* value = va_arg(va, const char*);
+
+    gbinder_writer_append_int32(args, setting);
+    gbinder_writer_append_hidl_string_copy(args, ifname);
+    gbinder_writer_append_hidl_string_copy(args, value);
 }
 
 /*
@@ -1382,6 +1410,7 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_1_0 = {
         MAP_REQ_SYNC(1_0, SET_WIFI_ASSOCIATED)
         MAP_REQ_SYNC(1_0, SET_WIFI_SIGNAL_LEVEL)
         MAP_REQ_SYNC(1_0, SET_LOCATION_INFO)
+        MAP_REQ_SYNC(1_0, SET_WFC_CONFIG)
         MAP_REQ_SYNC(1_0, ACKNOWLEDGE_LAST_INCOMING_GSM_SMS_EX)
         MTK_RADIO_EXT_IMS_CALL_1_0(MAP_REQ)
         MTK_RADIO_EXT_MTK_CALL_1_0(MAP_REQ)
@@ -1417,6 +1446,7 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_1_0 = {
     .sms_ims_message = mtk_radio_ext_hidl_sms_ims_message,
     .set_wifi_enabled_args = mtk_radio_ext_hidl_set_wifi_enabled_args,
     .set_wifi_ip_address_args = mtk_radio_ext_hidl_legacy_set_wifi_ip_address_args,
+    .wfc_config_args = mtk_radio_ext_hidl_wfc_config_args,
     .strings_args = mtk_radio_ext_hidl_strings_args,
     /* 1.0 takes them as 2.0 does */
     .wifi_associated_args = mtk_radio_ext_hidl_2_0_wifi_associated_args,
@@ -1454,6 +1484,7 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_2_0 = {
         MAP_REQ_SYNC(2_0, SET_WIFI_ASSOCIATED)
         MAP_REQ_SYNC(2_0, SET_WIFI_SIGNAL_LEVEL)
         MAP_REQ_SYNC(2_0, SET_LOCATION_INFO)
+        MAP_REQ_SYNC(2_0, SET_WFC_CONFIG)
         MAP_REQ_SYNC(2_0, ACKNOWLEDGE_LAST_INCOMING_GSM_SMS_EX)
         MTK_RADIO_EXT_IMS_CALL_2_0(MAP_REQ)
         MTK_RADIO_EXT_MTK_CALL_2_0(MAP_REQ)
@@ -1492,6 +1523,7 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_2_0 = {
     .sms_ims_message = mtk_radio_ext_hidl_sms_ims_message,
     .set_wifi_enabled_args = mtk_radio_ext_hidl_set_wifi_enabled_args,
     .set_wifi_ip_address_args = mtk_radio_ext_hidl_legacy_set_wifi_ip_address_args,
+    .wfc_config_args = mtk_radio_ext_hidl_wfc_config_args,
     .strings_args = mtk_radio_ext_hidl_strings_args,
     .wifi_associated_args = mtk_radio_ext_hidl_2_0_wifi_associated_args,
     .location_info_args = mtk_radio_ext_hidl_2_0_location_info_args,
@@ -1529,6 +1561,7 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_3_0 = {
         MAP_REQ_SYNC(3_0, SET_WIFI_ASSOCIATED)
         MAP_REQ_SYNC(3_0, SET_WIFI_SIGNAL_LEVEL)
         MAP_REQ_SYNC(3_0, SET_LOCATION_INFO)
+        MAP_REQ_SYNC(3_0, SET_WFC_CONFIG)
         MTK_RADIO_EXT_IMS_CALL_3_0(MAP_REQ)
         MTK_RADIO_EXT_MTK_CALL_3_0(MAP_REQ)
     },
@@ -1566,6 +1599,7 @@ const MtkRadioExtIface mtk_radio_ext_iface_hidl_3_0 = {
     .sms_ims_message = mtk_radio_ext_hidl_sms_ims_message,
     .set_wifi_enabled_args = mtk_radio_ext_hidl_set_wifi_enabled_args,
     .set_wifi_ip_address_args = mtk_radio_ext_hidl_3_0_set_wifi_ip_address_args,
+    .wfc_config_args = mtk_radio_ext_hidl_wfc_config_args,
     .strings_args = mtk_radio_ext_hidl_strings_args,
     .conf_member_args = mtk_radio_ext_hidl_conf_member_args,
     .read_strings = mtk_radio_ext_hidl_read_strings,

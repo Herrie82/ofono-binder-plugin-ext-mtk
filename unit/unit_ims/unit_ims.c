@@ -475,9 +475,29 @@ test_connman(void)
     test_radio_complete(RADIO_ERROR_NONE, 0);
     g_assert_cmpint(test_cm_created, == ,1);
     g_assert_cmpint(test_cm_live, == ,1);
+    /* The modem may be told where we are, as it's answered the country */
+    g_assert_cmpint(test_radio.wfc_configs, == ,2);
+    g_assert_cmpuint(test_radio.last_wfc_config, == ,
+        WFC_CONFIG_LOCATION_SETTING);
+    g_assert_cmpstr(test_radio.last_wfc_config_name, == ,"locenable");
+    g_assert_cmpstr(test_radio.last_wfc_config_value, == ,"1");
     test_radio.wifi_ip = 0;
     test_cm_address("192.168.1.244");
     g_assert_cmpint(test_radio.wifi_ip, == ,1);
+    g_assert_cmpstr(test_radio.last_ipv6, == ,"");
+    g_assert_cmpstr(test_radio.last_ipv6_gateway, == ,"");
+
+    /* With an IPv6 address, which goes along */
+    test_cm_address6("192.168.1.244", "2001:db8::2");
+    g_assert_cmpint(test_radio.wifi_ip, == ,2);
+    g_assert_cmpstr(test_radio.last_ipv6, == ,"2001:db8::2");
+    g_assert_cmpuint(test_radio.last_ipv6_prefix, == ,64);
+    g_assert_cmpstr(test_radio.last_ipv6_gateway, == ,"fe80::1");
+
+    /* And without it again */
+    test_cm_address("192.168.1.244");
+    g_assert_cmpint(test_radio.wifi_ip, == ,3);
+    g_assert_cmpstr(test_radio.last_ipv6, == ,"");
 
     /* Each registration replaces the watch */
     g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_ON));
@@ -485,9 +505,11 @@ test_connman(void)
     g_assert_cmpint(test_cm_created, == ,2);
     g_assert_cmpint(test_cm_live, == ,1);
 
-    /* None when IMS is being turned off */
+    /* None when IMS is being turned off, and no location setting either */
+    test_radio.wfc_configs = 0;
     g_assert(set_reg(ext, BINDER_EXT_IMS_REGISTRATION_OFF));
     test_radio_complete(RADIO_ERROR_NONE, 0);
+    g_assert_cmpint(test_radio.wfc_configs, == ,0);
     g_assert_cmpint(test_cm_created, == ,2);
     g_assert_cmpint(test_cm_live, == ,0);
 
