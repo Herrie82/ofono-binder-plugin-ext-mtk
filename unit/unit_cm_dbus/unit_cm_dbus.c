@@ -18,6 +18,7 @@
 #include <ofono/log.h>
 
 #include <gio/gio.h>
+#include <glib/gstdio.h>
 #include <string.h>
 
 #define WAIT_MS 5000
@@ -446,6 +447,8 @@ setup(void)
     cm_queries = 0;
     cm_hold = FALSE;
     g_ptr_array_set_size(cm_held, 0);
+    /* No kernel routes, unless a test writes some */
+    cm_watch_ipv6_routes = "/nonexistent/ipv6_route";
     watch = cm_watch_new("wlan0", on_address, on_wifi, &calls);
     g_assert(watch);
     return watch;
@@ -572,6 +575,75 @@ test_changes(void)
     g_assert_cmpint(cm_queries, == ,queries);
     g_assert_cmpint(calls, == ,3);
     teardown(watch);
+}
+
+/* Routes the way /proc/net/ipv6_route lists them */
+#define ROUTE_(dst, len, hop, metric, flags, dev) \
+    dst " " len " 00000000000000000000000000000000 00 " hop " " metric \
+    " 00000001 00000000 " flags "    " dev "\n"
+#define ROUTE_ZERO "00000000000000000000000000000000"
+
+static
+void
+test_ipv6_kernel_gateway(void)
+{
+    static const char routes[] =
+        ROUTE_("20010db8000000000000000000000000", "40", ROUTE_ZERO,
+            "00000100", "00000001", "wlan0")
+        ROUTE_(ROUTE_ZERO, "00", "fe80000000000000c0bfe1fffe34547e",
+            "00000400", "00450003", "wlan0");
+    GError* error = NULL;
+    char* dir = g_dir_make_tmp("unit_cm_dbus_XXXXXX", &error);
+    char* file;
+    CmWatch* watch;
+    FakeService* wifi;
+
+    g_assert_no_error(error);
+    file = g_build_filename(dir, "ipv6_route", NULL);
+    watch = setup();
+    cm_watch_ipv6_routes = file;
+    wifi = cm_add("/net/connman/service/wifi_home", "wlan0", "online",
+        "192.168.1.244");
+
+    /*
+     * An address from a router advertisement: ConnMan has no gateway
+     * for it, the kernel has the router.
+     */
+    g_assert(g_file_set_contents(file, routes, -1, NULL));
+    wifi->addr6 = "2001:db8::2";
+    wifi->prefix6 = 64;
+    cm_start();
+    wait_calls(1);
+    g_assert_cmpstr(last_ipv6, == ,
+        "2001:db8::2/64 fe80::c0bf:e1ff:fe34:547e");
+
+    /* What ConnMan knows is what counts */
+    wifi->gateway6 = "fe80::1";
+    cm_property_changed(cm_conn, wifi->path, "IPv6",
+        g_variant_new_string("whatever"));
+    wait_calls(2);
+    g_assert_cmpstr(last_ipv6, == ,"2001:db8::2/64 fe80::1");
+
+    /* The kernel's default route gone as well */
+    g_assert(g_file_set_contents(file, "", -1, NULL));
+    wifi->gateway6 = NULL;
+    cm_property_changed(cm_conn, wifi->path, "IPv6",
+        g_variant_new_string("whatever"));
+    wait_calls(3);
+    g_assert_cmpstr(last_ipv6, == ,"2001:db8::2/64 ");
+
+    /* The routes aren't read for an address that isn't for the modem */
+    g_assert(g_file_set_contents(file, routes, -1, NULL));
+    wifi->addr6 = "fd12:3456::2";
+    cm_property_changed(cm_conn, wifi->path, "IPv6",
+        g_variant_new_string("whatever"));
+    wait_calls(4);
+    g_assert_null(last_ipv6);
+    teardown(watch);
+    g_assert_cmpint(g_remove(file), == ,0);
+    g_assert_cmpint(g_rmdir(dir), == ,0);
+    g_free(file);
+    g_free(dir);
 }
 
 static
@@ -954,6 +1026,8 @@ main(
         test_only_our_interface_connected);
     g_test_add_func("/cm_dbus/changes", test_changes);
     g_test_add_func("/cm_dbus/ipv6", test_ipv6);
+    g_test_add_func("/cm_dbus/ipv6_kernel_gateway",
+        test_ipv6_kernel_gateway);
     g_test_add_func("/cm_dbus/disconnect", test_disconnect);
     g_test_add_func("/cm_dbus/connman_restarts", test_connman_restarts);
     g_test_add_func("/cm_dbus/wifi", test_wifi);

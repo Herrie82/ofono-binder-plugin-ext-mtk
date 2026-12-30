@@ -224,6 +224,87 @@ test_ipv6_usable(void)
     }
 }
 
+/* A line of /proc/net/ipv6_route */
+#define ROUTE_(dst, len, hop, metric, flags, dev) \
+    dst " " len " 00000000000000000000000000000000 00 " hop " " metric \
+    " 00000001 00000000 " flags "    " dev "\n"
+#define ROUTE_ZERO "00000000000000000000000000000000"
+#define ROUTE_HOP1 "fe80000000000000c0bfe1fffe34547e"
+#define ROUTE_HOP2 "fe800000000000000000000000000001"
+#define ROUTE_HOP3 "20010db8000000000000000000000001"
+
+static
+void
+test_ipv6_default_gateway(void)
+{
+    static const char routes[] =
+        /* The prefix, on-link */
+        ROUTE_("20010db8005700000000000000000000", "40", ROUTE_ZERO,
+            "00000100", "004c0001", "wlan0")
+        /* A route through a router that isn't the default one */
+        ROUTE_("20010db8009900000000000000000000", "30", ROUTE_HOP3,
+            "00000001", "00000003", "wlan0")
+        /* Not default ones either: ::/96, and a prefix with no length */
+        ROUTE_(ROUTE_ZERO, "60", ROUTE_HOP3, "00000000", "00000003",
+            "wlan0")
+        ROUTE_("20010db8009900000000000000000000", "00", ROUTE_HOP3,
+            "00000000", "00000003", "wlan0")
+        /* The modem's default route */
+        ROUTE_(ROUTE_ZERO, "00", ROUTE_HOP2, "00000001", "00000003",
+            "ccmni2")
+        /* Ours, the second one the better */
+        ROUTE_(ROUTE_ZERO, "00", ROUTE_HOP2, "00000400", "00450003",
+            "wlan0")
+        ROUTE_(ROUTE_ZERO, "00", ROUTE_HOP1, "00000100", "00450003",
+            "wlan0")
+        ROUTE_(ROUTE_ZERO, "00", ROUTE_HOP3, "00000200", "00450003",
+            "wlan0")
+        /* Down, and one that is no gateway */
+        ROUTE_(ROUTE_ZERO, "00", ROUTE_HOP3, "00000002", "00000002",
+            "wlan0")
+        ROUTE_(ROUTE_ZERO, "00", ROUTE_ZERO, "00000003", "00000003",
+            "wlan0")
+        ROUTE_(ROUTE_ZERO, "00", ROUTE_HOP3, "00000004", "00000001",
+            "wlan0")
+        /* Not lines of the table */
+        "\n"
+        "garbage\n"
+        ROUTE_ZERO " 00 " ROUTE_ZERO " 00 " ROUTE_HOP3 " 00000001 wlan0\n"
+        ROUTE_("0000", "00", ROUTE_HOP3, "00000001", "00000003", "wlan0")
+        ROUTE_(ROUTE_ZERO, "00", "fe80000000000000000000000000000g",
+            "00000001", "00000003", "wlan0")
+        ROUTE_(ROUTE_ZERO, "zz", ROUTE_HOP3, "00000001", "00000003",
+            "wlan0")
+        ROUTE_(ROUTE_ZERO, "00", ROUTE_HOP3, "nope", "00000003", "wlan0")
+        ROUTE_(ROUTE_ZERO, "00", ROUTE_HOP3, "00000001", "nope", "wlan0")
+        /* One without the end of line */
+        ROUTE_ZERO " 00 " ROUTE_ZERO " 00 " ROUTE_HOP3
+            " 00000001 00000001 00000000 00000003 p2p0";
+    char* gateway = mtk_util_ipv6_default_gateway(routes, "wlan0");
+
+    g_assert_cmpstr(gateway, == ,"fe80::c0bf:e1ff:fe34:547e");
+    g_free(gateway);
+    gateway = mtk_util_ipv6_default_gateway(routes, "ccmni2");
+    g_assert_cmpstr(gateway, == ,"fe80::1");
+    g_free(gateway);
+    gateway = mtk_util_ipv6_default_gateway(routes, "p2p0");
+    g_assert_cmpstr(gateway, == ,"2001:db8::1");
+    g_free(gateway);
+    /* The whole name, not its start */
+    g_assert_null(mtk_util_ipv6_default_gateway(routes, "wlan"));
+    g_assert_null(mtk_util_ipv6_default_gateway(routes, "wlan1"));
+    g_assert_null(mtk_util_ipv6_default_gateway(routes, NULL));
+    g_assert_null(mtk_util_ipv6_default_gateway("", "wlan0"));
+    g_assert_null(mtk_util_ipv6_default_gateway(NULL, "wlan0"));
+    /* Of two alike the first */
+    gateway = mtk_util_ipv6_default_gateway(
+        ROUTE_(ROUTE_ZERO, "00", ROUTE_HOP1, "00000400", "00000003", "wlan0")
+        ROUTE_(ROUTE_ZERO, "00", ROUTE_HOP2, "00000400", "00000003", "wlan0"),
+        "wlan0");
+    g_assert_cmpstr(gateway, == ,"fe80::c0bf:e1ff:fe34:547e");
+    g_free(gateway);
+}
+
 static
 void
 test_dns_connman_ipv6(void)
@@ -732,6 +813,8 @@ main(
     g_test_add_func("/util/emergency_number", test_emergency_number);
     g_test_add_func("/util/country", test_country);
     g_test_add_func("/util/ipv6_usable", test_ipv6_usable);
+    g_test_add_func("/util/ipv6_default_gateway",
+        test_ipv6_default_gateway);
     g_test_add_func("/util/dns_connman_ipv6", test_dns_connman_ipv6);
     g_test_add_func("/util/wfc_preference", test_wfc_preference);
     g_test_add_func("/util/ims_bearer", test_ims_bearer);
